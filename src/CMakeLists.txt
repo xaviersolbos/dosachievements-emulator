@@ -1,3 +1,4 @@
+add_subdirectory(achievements)
 add_subdirectory(audio)
 add_subdirectory(capture)
 add_subdirectory(config)

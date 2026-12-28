@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstring>
 
+#include "achievements/achievements.h"
 #include "cpu/callback.h"
 #include "cpu/cpu.h"
 #include "cpu/paging.h"
@@ -84,6 +85,7 @@ void DOS_UpdateCurrentProgramName()
 	}
 
 	TITLEBAR_NotifyProgramName(segment_name, canonical_name);
+	ACHIEVEMENTS_NotifyProgramName(segment_name);
 	VMWARE_NotifyProgramName(segment_name);
 }
 
