@@ -20,7 +20,8 @@ jobs:
     runs-on: windows-2022
     env:
       BUILD_DIR: build/release-windows/Release
-      PACKAGE_DIR: dosarchievements-emulator
+      EMULATOR_DIR: emulador
+      PACKAGE_DIR: DosArchievements
 
     steps:
       - name: Check out repository
@@ -48,22 +49,52 @@ jobs:
           cmake --build --preset release-windows
           exit $LASTEXITCODE
 
-      - name: Package
+      - name: Package the emulator
         shell: bash
         run: |
           VC_REDIST_BASE="C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Redist/MSVC"
           for ENTRY in "$VC_REDIST_BASE"/*/x64/Microsoft.VC143.CRT; do
               [ -d "$ENTRY" ] && export VC_REDIST_DIR=$ENTRY && break
           done
-          ./scripts/packaging/create-package.sh -p windows "$BUILD_DIR" "$PACKAGE_DIR"
+          ./scripts/packaging/create-package.sh -p windows "$BUILD_DIR" "$EMULATOR_DIR"
 
           ZIP_NAME=dosbox-vcpkg-deps-windows-x64.zip
           curl -fL "https://github.com/dosbox-staging/dosbox-staging-ext/releases/download/$VCPKG_EXT_DEPS_VERSION/$ZIP_NAME" -o $ZIP_NAME
           7z x -y -ovcpkg-deps $ZIP_NAME
-          cp vcpkg-deps/release/* "$PACKAGE_DIR"
+          cp vcpkg-deps/release/* "$EMULATOR_DIR"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Package the launcher
+        shell: bash
+        run: |
+          python -m pip install pyinstaller pillow
+          python -m PyInstaller --noconfirm --windowed --name DosArchievements \
+              --icon launcher/dosarchievements.ico launcher/aplicacion.py
+          mkdir "$PACKAGE_DIR"
+          cp -r dist/DosArchievements/* "$PACKAGE_DIR"
+          mv "$EMULATOR_DIR" "$PACKAGE_DIR/emulador"
+          cp launcher/servidor.txt "$PACKAGE_DIR"
+          cp LICENSE "$PACKAGE_DIR/LICENSE.txt"
+          "$PACKAGE_DIR/emulador/dosbox.exe" --version
+          find "$PACKAGE_DIR" -maxdepth 2 | grep -v _internal/
+
+      - name: Check that the launcher starts
+        shell: pwsh
+        run: |
+          $process = Start-Process "$env:PACKAGE_DIR\DosArchievements.exe" -PassThru
+          Start-Sleep 15
+          if ($process.HasExited) { Write-Error "The launcher closed by itself"; exit 1 }
+          Write-Output "Window title: $((Get-Process -Id $process.Id).MainWindowTitle)"
+          Stop-Process -Id $process.Id
+          Get-ChildItem "$env:PACKAGE_DIR\jocs"
+          Remove-Item -Recurse -Force "$env:PACKAGE_DIR\jocs" -ErrorAction SilentlyContinue
 
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
-          name: dosarchievements-emulator-windows
+          name: DosArchievements-windows
           path: ${{ env.PACKAGE_DIR }}
