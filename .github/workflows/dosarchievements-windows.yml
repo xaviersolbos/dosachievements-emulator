@@ -1,0 +1,69 @@
+name: DosArchievements for Windows
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [dosarchievements]
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - 'website/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      BUILD_DIR: build/release-windows/Release
+      PACKAGE_DIR: dosarchievements-emulator
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Set common vars
+        uses: ./.github/actions/set-common-vars
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          name_os: windows
+          arch: x64
+
+      - name: Set up CMake
+        uses: lukka/get-cmake@v4.3.2
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -DOPT_TESTS=OFF --preset release-windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset release-windows
+          exit $LASTEXITCODE
+
+      - name: Package
+        shell: bash
+        run: |
+          VC_REDIST_BASE="C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Redist/MSVC"
+          for ENTRY in "$VC_REDIST_BASE"/*/x64/Microsoft.VC143.CRT; do
+              [ -d "$ENTRY" ] && export VC_REDIST_DIR=$ENTRY && break
+          done
+          ./scripts/packaging/create-package.sh -p windows "$BUILD_DIR" "$PACKAGE_DIR"
+
+          ZIP_NAME=dosbox-vcpkg-deps-windows-x64.zip
+          curl -fL "https://github.com/dosbox-staging/dosbox-staging-ext/releases/download/$VCPKG_EXT_DEPS_VERSION/$ZIP_NAME" -o $ZIP_NAME
+          unzip -q $ZIP_NAME -d vcpkg-deps
+          cp vcpkg-deps/release/* "$PACKAGE_DIR"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: dosarchievements-emulator-windows
+          path: ${{ env.PACKAGE_DIR }}
