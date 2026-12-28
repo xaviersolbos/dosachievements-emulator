@@ -3,134 +3,155 @@
 
 #include "achievements.h"
 
-#include <array>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include "gui/render/render.h"
-#include "hardware/memory.h"
 #include "hardware/timer.h"
-#include "ints/int10.h"
 #include "misc/logging.h"
+#include "misc/std_filesystem.h"
 #include "utils/checks.h"
 
 CHECK_NARROWING();
 
-struct Variable {
-	const char* name = "";
-	PhysPt address   = 0;
-	int num_bytes    = 0;
+// A notification file holds the same card in two sizes, the larger one first.
+// Each card is a little-endian 16-bit width and height, followed by its 32-bit
+// BGRX pixels.
+struct Card {
+	int width                    = 0;
+	int height                   = 0;
+	std::vector<uint32_t> pixels = {};
 };
 
-struct Game {
-	const char* segment_name          = "";
-	std::array<Variable, 3> variables = {};
-};
-
-// First milestone: a single built-in game. The addresses come from DOSBox ECE
-// r4230 and have to be confirmed for this emulator.
-constexpr Game Warcraft2 = {"WAR2",
-                            {{{"or", 0x267928, 4},
-                              {"fusta", 0x267920, 4},
-                              {"en partida", 0x2672df, 1}}}};
+constexpr auto CardsPerFile  = 2;
+constexpr auto MaxCardWidth  = 640;
+constexpr auto MaxCardHeight = 200;
 
 constexpr auto PollIntervalMs = 100;
+constexpr auto ShowForMs      = 5000;
 
 static struct {
-	bool is_game_running = false;
-	int ms_until_poll    = 0;
-	std::string text     = {};
+	std_fs::path file       = {};
+	std::vector<Card> cards = {};
+	int ms_until_poll       = 0;
+	int64_t hide_at_ms      = 0;
 } state = {};
 
-static std::optional<uint32_t> read_variable(const Variable& variable)
-{
-	const auto memory_size = static_cast<PhysPt>(MEM_TotalPages()) * MemPageSize;
+using FilePtr = std::unique_ptr<FILE, int (*)(FILE*)>;
 
-	if (variable.address + sizeof(uint32_t) > memory_size) {
+static std::optional<Card> read_card(FILE* file)
+{
+	uint8_t header[4] = {};
+	if (fread(header, sizeof(header), 1, file) != 1) {
 		return {};
 	}
-	return variable.num_bytes == 1 ? phys_readb(variable.address)
-	                               : phys_readd(variable.address);
+
+	Card card   = {};
+	card.width  = header[0] | (header[1] << 8);
+	card.height = header[2] | (header[3] << 8);
+
+	if (card.width < 1 || card.width > MaxCardWidth || card.height < 1 ||
+	    card.height > MaxCardHeight) {
+		return {};
+	}
+
+	card.pixels.resize(static_cast<size_t>(card.width) *
+	                   static_cast<size_t>(card.height));
+
+	if (fread(card.pixels.data(), sizeof(uint32_t), card.pixels.size(), file) !=
+	    card.pixels.size()) {
+		return {};
+	}
+	return card;
 }
 
-static void set_text(const std::string& text)
+static std::vector<Card> read_cards(const std_fs::path& path)
 {
-	if (text != state.text) {
-		state.text = text;
-		RENDER_RequestFullRedraw();
+	const FilePtr file(fopen(path.string().c_str(), "rb"), fclose);
+	if (!file) {
+		return {};
 	}
+
+	std::vector<Card> cards = {};
+	for (auto i = 0; i < CardsPerFile; ++i) {
+		auto card = read_card(file.get());
+		if (!card) {
+			LOG_WARNING("ACHIEVEMENTS: Ignoring invalid notification");
+			return {};
+		}
+		cards.push_back(std::move(*card));
+	}
+	return cards;
 }
 
 static void handle_tick()
 {
-	if (!state.is_game_running || --state.ms_until_poll > 0) {
+	if (--state.ms_until_poll > 0) {
 		return;
 	}
 	state.ms_until_poll = PollIntervalMs;
 
-	std::string text = {};
-	for (const auto& variable : Warcraft2.variables) {
-		const auto value = read_variable(variable);
-
-		text += std::string(" ") + variable.name + ": " +
-		        (value ? std::to_string(*value) : "?") + " ";
-	}
-	set_text(text);
-}
-
-void ACHIEVEMENTS_NotifyProgramName(const std::string& segment_name)
-{
-	static bool is_tick_handler_added = false;
-	if (!is_tick_handler_added) {
-		TIMER_AddTickHandler(handle_tick);
-		is_tick_handler_added = true;
-	}
-
-	const auto is_game = (segment_name == Warcraft2.segment_name);
-	if (is_game == state.is_game_running) {
+	if (!state.cards.empty()) {
+		if (GetTicks() >= state.hide_at_ms) {
+			state.cards.clear();
+			RENDER_RequestFullRedraw();
+		}
 		return;
 	}
-	state.is_game_running = is_game;
 
-	if (is_game) {
-		LOG_MSG("ACHIEVEMENTS: Recognised game '%s'", segment_name.c_str());
-	} else {
-		set_text("");
+	std::error_code ec = {};
+	if (!std_fs::exists(state.file, ec)) {
+		return;
 	}
+	state.cards = read_cards(state.file);
+	std_fs::remove(state.file, ec);
+
+	if (!state.cards.empty()) {
+		state.hide_at_ms = GetTicks() + ShowForMs;
+		RENDER_RequestFullRedraw();
+	}
+}
+
+void ACHIEVEMENTS_Init()
+{
+	const auto file = getenv("DOSARCHIEVEMENTS_NOTIFY");
+	if (!file) {
+		return;
+	}
+	state.file = file;
+	TIMER_AddTickHandler(handle_tick);
 }
 
 void ACHIEVEMENTS_DrawOverlay(uint32_t* pixels, const int width,
                               const int height, const int pitch_bytes)
 {
-	constexpr auto CharWidth  = 8;
-	constexpr auto CharHeight = 16;
+	constexpr auto Margin = 6;
 
-	constexpr uint32_t TextColour       = 0xffff55;
-	constexpr uint32_t BackgroundColour = 0x0000aa;
+	if (state.cards.empty()) {
+		return;
+	}
 
-	if (height < CharHeight) {
+	// Low-resolution modes get the smaller card
+	const auto& large = state.cards.front();
+	const auto& card  = (large.width <= width * 2 / 3) ? large
+	                                                   : state.cards.back();
+
+	if (card.width + Margin > width || card.height + Margin > height) {
 		return;
 	}
 
 	const auto pitch_pixels = pitch_bytes / static_cast<int>(sizeof(uint32_t));
 
-	auto cell = pixels + (height - CharHeight) * pitch_pixels;
-	auto x    = 0;
+	auto src = card.pixels.data();
+	auto dest = pixels + Margin * pitch_pixels + (width - Margin - card.width);
 
-	for (const auto ch : state.text) {
-		if (x + CharWidth > width) {
-			break;
-		}
-		const auto glyph = &int10_font_16[static_cast<uint8_t>(ch) * CharHeight];
-
-		for (auto row = 0; row < CharHeight; ++row) {
-			for (auto col = 0; col < CharWidth; ++col) {
-				const auto is_set = (glyph[row] & (0x80 >> col)) != 0;
-
-				cell[row * pitch_pixels + col] = is_set ? TextColour
-				                                        : BackgroundColour;
-			}
-		}
-		cell += CharWidth;
-		x += CharWidth;
+	for (auto y = 0; y < card.height; ++y) {
+		std::copy_n(src, card.width, dest);
+		src += card.width;
+		dest += pitch_pixels;
 	}
 }

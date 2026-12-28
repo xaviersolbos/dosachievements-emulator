@@ -20,6 +20,7 @@
 #include <windows.h>
 #endif
 
+#include "achievements/achievements.h"
 #include "audio/disk_noise.h"
 #include "audio/mixer.h"
 #include "capture/capture.h"
@@ -1156,6 +1157,7 @@ void DOSBOX_InitModules()
 	VIRTUALBOX_Init();
 	VMWARE_Init();
 	WEBSERVER_Init();
+	ACHIEVEMENTS_Init();
 
 	AUTOEXEC_Init();
 }
