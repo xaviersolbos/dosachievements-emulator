@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "gui/render/render.h"
@@ -15,6 +17,7 @@
 #include "misc/logging.h"
 #include "misc/std_filesystem.h"
 #include "utils/checks.h"
+#include "utils/string_utils.h"
 
 CHECK_NARROWING();
 
@@ -39,6 +42,10 @@ static struct {
 	std::vector<Card> cards = {};
 	int ms_until_poll       = 0;
 	int64_t hide_at_ms      = 0;
+
+	std_fs::path cheat_file         = {};
+	std::vector<std::string> cheats = {};
+	std::string typed               = {};
 } state = {};
 
 using FilePtr = std::unique_ptr<FILE, int (*)(FILE*)>;
@@ -116,6 +123,45 @@ static void handle_tick()
 	}
 }
 
+static std::optional<char> key_to_char(const KBD_KEYS key)
+{
+	// In the same order as the first keys of KBD_KEYS
+	constexpr std::string_view Chars = "1234567890qwertyuiopasdfghjklzxcvbnm";
+	static_assert(KBD_m - KBD_1 + 1 == Chars.size());
+
+	if (key == KBD_space) {
+		return ' ';
+	}
+	if (key >= KBD_1 && key <= KBD_m) {
+		return Chars[static_cast<size_t>(key - KBD_1)];
+	}
+	return {};
+}
+
+void ACHIEVEMENTS_NotifyKeyPressed(const KBD_KEYS key)
+{
+	constexpr auto MaxTypedLength = 40;
+
+	const auto ch = key_to_char(key);
+	if (state.cheats.empty() || !ch) {
+		return;
+	}
+
+	state.typed += *ch;
+	if (state.typed.size() > MaxTypedLength) {
+		state.typed.erase(0, 1);
+	}
+
+	const auto is_typed = [](const std::string& cheat) {
+		return state.typed.ends_with(cheat);
+	};
+	if (std::any_of(state.cheats.begin(), state.cheats.end(), is_typed)) {
+		state.typed.clear();
+		const FilePtr file(fopen(state.cheat_file.string().c_str(), "wb"),
+		                   fclose);
+	}
+}
+
 void ACHIEVEMENTS_Init()
 {
 	const auto file = getenv("DOSARCHIEVEMENTS_NOTIFY");
@@ -124,6 +170,14 @@ void ACHIEVEMENTS_Init()
 	}
 	state.file = file;
 	TIMER_AddTickHandler(handle_tick);
+
+	const auto cheats     = getenv("DOSARCHIEVEMENTS_CHEATS");
+	const auto cheat_file = getenv("DOSARCHIEVEMENTS_CHEAT_FILE");
+	if (cheats && cheat_file) {
+		state.cheats     = split_with_empties(cheats, ';');
+		state.cheat_file = cheat_file;
+		std::erase(state.cheats, "");
+	}
 }
 
 void ACHIEVEMENTS_DrawOverlay(uint32_t* pixels, const int width,

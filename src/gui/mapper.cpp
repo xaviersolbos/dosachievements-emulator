@@ -17,6 +17,7 @@
 
 #include <SDL.h>
 
+#include "achievements/achievements.h"
 #include "audio/mixer.h"
 #include "config/config.h"
 #include "config/setup.h"
@@ -1569,6 +1570,9 @@ public:
 	{}
 
 	void Active(bool yesno) override {
+		if (yesno) {
+			ACHIEVEMENTS_NotifyKeyPressed(key);
+		}
 		KEYBOARD_AddKey(key,yesno);
 	}
 
