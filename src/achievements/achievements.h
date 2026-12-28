@@ -22,11 +22,13 @@ struct AchievementCard {
 // the emulator is started without the launcher.
 void ACHIEVEMENTS_Init();
 
-// Watches for the game's cheat words, listed in the DOSARCHIEVEMENTS_CHEATS
-// environment variable and separated by semicolons. When the player types one,
-// it creates the file named by DOSARCHIEVEMENTS_CHEAT_FILE. The typed keys
-// themselves never leave the emulator.
-void ACHIEVEMENTS_NotifyKeyPressed(const KBD_KEYS key);
+// Keeps the game's cheat words from reaching the game. They are listed in the
+// DOSARCHIEVEMENTS_CHEATS environment variable, separated by semicolons.
+//
+// Returns true if the key would complete one of them and must not be passed on.
+// It then also creates the file named by DOSARCHIEVEMENTS_CHEAT_FILE, so that
+// the launcher can tell the player. The typed keys never leave the emulator.
+bool ACHIEVEMENTS_IsKeyBlocked(const KBD_KEYS pressed_key);
 
 // The notification to show in the top right corner of the window, or nullptr if
 // there is none. It must be drawn at its own size, in window pixels.

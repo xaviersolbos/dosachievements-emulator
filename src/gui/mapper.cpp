@@ -1570,8 +1570,8 @@ public:
 	{}
 
 	void Active(bool yesno) override {
-		if (yesno) {
-			ACHIEVEMENTS_NotifyKeyPressed(key);
+		if (yesno && ACHIEVEMENTS_IsKeyBlocked(key)) {
+			return;
 		}
 		KEYBOARD_AddKey(key,yesno);
 	}

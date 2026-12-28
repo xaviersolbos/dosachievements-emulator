@@ -132,28 +132,44 @@ static std::optional<char> key_to_char(const KBD_KEYS key)
 	return {};
 }
 
-void ACHIEVEMENTS_NotifyKeyPressed(const KBD_KEYS key)
+bool ACHIEVEMENTS_IsKeyBlocked(const KBD_KEYS pressed_key)
 {
 	constexpr auto MaxTypedLength = 40;
 
-	const auto ch = key_to_char(key);
-	if (state.cheats.empty() || !ch) {
-		return;
+	if (state.cheats.empty()) {
+		return false;
 	}
 
-	state.typed += *ch;
+	// Some games take cheats in a text box where mistakes can be corrected
+	if (pressed_key == KBD_backspace && !state.typed.empty()) {
+		state.typed.pop_back();
+		return false;
+	}
+
+	const auto ch = key_to_char(pressed_key);
+	if (!ch) {
+		return false;
+	}
+
+	const auto typed    = state.typed + *ch;
+	const auto is_cheat = std::any_of(state.cheats.begin(),
+	                                  state.cheats.end(),
+	                                  [&](const std::string& cheat) {
+		                                  return typed.ends_with(cheat);
+	                                  });
+	if (is_cheat) {
+		// The blocked key is forgotten, so pressing it again is blocked
+		// too
+		const FilePtr file(fopen(state.cheat_file.string().c_str(), "wb"),
+		                   fclose);
+		return true;
+	}
+
+	state.typed = typed;
 	if (state.typed.size() > MaxTypedLength) {
 		state.typed.erase(0, 1);
 	}
-
-	const auto is_typed = [](const std::string& cheat) {
-		return state.typed.ends_with(cheat);
-	};
-	if (std::any_of(state.cheats.begin(), state.cheats.end(), is_typed)) {
-		state.typed.clear();
-		const FilePtr file(fopen(state.cheat_file.string().c_str(), "wb"),
-		                   fclose);
-	}
+	return false;
 }
 
 void ACHIEVEMENTS_Init()
