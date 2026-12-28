@@ -59,7 +59,7 @@ jobs:
 
           ZIP_NAME=dosbox-vcpkg-deps-windows-x64.zip
           curl -fL "https://github.com/dosbox-staging/dosbox-staging-ext/releases/download/$VCPKG_EXT_DEPS_VERSION/$ZIP_NAME" -o $ZIP_NAME
-          unzip -q $ZIP_NAME -d vcpkg-deps
+          7z x -y -ovcpkg-deps $ZIP_NAME
           cp vcpkg-deps/release/* "$PACKAGE_DIR"
 
       - name: Upload package
