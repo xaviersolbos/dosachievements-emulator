@@ -27,9 +27,11 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 12
+VERSIO = 13
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
+# Els mateixos, pero amb una adreca virtual: alguns jocs mouen les seves pagines de memoria
+VIRTUALS = {"v8": "u8", "v16": "u16", "v32": "u32"}
 MAX_RAM = 64 * 1024 * 1024
 MB = 1024 * 1024
 
@@ -233,6 +235,29 @@ class Joc:
         d = self.p.llegeix(self.base + adr, struct.calcsize(fmt))
         return struct.unpack(fmt, d)[0] if d else None
 
+    def valors(self, fitxa):
+        """Valor actual de cada variable del joc; None si no es pot saber."""
+        ara = {}
+        # Primer les que no depenen de cap altra
+        for nom, v in sorted(fitxa["variables"].items(), key=lambda x: "index" in x[1]):
+            ara[nom] = None
+            if not v.get("adreca"):
+                continue
+            adr, tipus = int(v["adreca"], 16), v["tipus"]
+            if "index" in v:  # una taula amb un valor per jugador
+                i = ara[v["index"]]
+                if i is None or i > 15:
+                    continue
+                adr += i * struct.calcsize(TIPUS[VIRTUALS.get(tipus, tipus)])
+            if tipus in VIRTUALS:
+                # La taula de pagines del joc diu on es ara cada tros de 4 KB
+                p = self.valor(int(fitxa["pagines"], 16) + (adr >> 12) * 4, "u32")
+                if not p or not p & 1:
+                    continue
+                adr, tipus = (p & ~0xFFF) | (adr & 0xFFF), VIRTUALS[tipus]
+            ara[nom] = self.valor(adr, tipus)
+        return ara
+
     def viu(self):
         return bool(SIGNATURA.match(self.p.llegeix(self.base + 0xFFFF0, 13) or b""))
 
@@ -400,10 +425,16 @@ def valida(fitxa, nom):
             if not isinstance(camp, str) or not camp:
                 raise ErrorLogros(f"{nom}: falta l'id o el nom del joc.")
         for v in fitxa["variables"].values():
-            if v["tipus"] not in TIPUS:
+            if v["tipus"] not in TIPUS and v["tipus"] not in VIRTUALS:
                 raise ErrorLogros(f"{nom}: tipus desconegut: {v['tipus']}")
             if v.get("adreca") and not re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", v["adreca"]):
                 raise ErrorLogros(f"{nom}: adreca incorrecta: {v['adreca']}")
+            if v["tipus"] in VIRTUALS and "pagines" not in fitxa:
+                raise ErrorLogros(f"{nom}: falta l'adreca de la taula de pagines.")
+            if "index" in v and "index" in fitxa["variables"][v["index"]]:
+                raise ErrorLogros(f"{nom}: l'index '{v['index']}' no es pot fer servir.")
+        if not re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", fitxa.get("pagines", "0x0")):
+            raise ErrorLogros(f"{nom}: adreca de la taula de pagines incorrecta.")
         p = fitxa.get("partida")
         if p is not None and (p["variable"] not in fitxa["variables"]
                               or not isinstance(p["valor"], int)):
@@ -1066,11 +1097,7 @@ def finestra(amplia=None):
                     self.llista.set(i, "e", e)
 
         def llegeix(self):
-            ara = {}
-            for nom, v in self.fitxa["variables"].items():
-                ara[nom] = (self.joc.valor(int(v["adreca"], 16), v["tipus"])
-                            if v.get("adreca") else None)
-            return ara
+            return self.joc.valors(self.fitxa)
 
         def batec(self):
             try:

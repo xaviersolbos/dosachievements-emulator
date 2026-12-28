@@ -383,8 +383,7 @@ class App(tk.Tk):
             self.after(espera, self.vigila, con_logros)
 
     def lee(self):
-        valores = {n: self.memoria.valor(int(v["adreca"], 16), v["tipus"]) if v.get("adreca") else None
-                   for n, v in self.juego["variables"].items()}
+        valores = self.memoria.valors(self.juego)
         if llancador.hi_ha_truc() and avis.AVIS_TRUC not in self.avisos:
             self.avisos.append(avis.AVIS_TRUC)
         nuevos = self.seguidor.pas(valores)
