@@ -10,64 +10,28 @@ import re
 import subprocess
 import sys
 
-from logros_dos import CARPETA, ErrorLogros, desa_json, t
+from logros_dos import AJUSTOS, CARPETA, ErrorLogros, desa_json, t
 
 FITXER = os.path.join(CARPETA, "llancador.json")  # rutes d'aquest ordinador
 TEMP = os.path.join(CARPETA, "dosbox-config")
 
-CONF = """[sdl]
-fullscreen=false
-fullresolution=0x0
-windowresolution=1280x960
-output=openglnb
-priority=higher,higher
-[dosbox]
-machine=svga_s3
-memsize={memoria}
-[render]
-aspect=true
-scaler=normal2x
-[cpu]
-core=auto
-cputype=auto
-cycles={cicles}
-[mixer]
-rate=49716
-[midi]
-mididevice=default
-[sblaster]
-oplmode=opl3
-oplemu=nuked
-oplrate=49716
-[ipx]
-ipx=true
-[autoexec]
-{autoexec}
-"""
-
-
-# Per a l'emulador propi, que es basa en DOSBox Staging
-CONF_PROPI = """[sdl]
-fullscreen = false
-[dosbox]
-machine = svga_s3
-memsize = {memoria}
-startup_verbosity = quiet
-[cpu]
-{cicles}[autoexec]
-{autoexec}
-"""
-EMULADOR = os.path.join(CARPETA, "emulador",
-                        "dosbox.exe" if sys.platform == "win32" else "dosbox")
+RELATIU = os.path.join("emulador", "dosbox.exe" if sys.platform == "win32" else "dosbox")
+EMULADOR = os.path.join(CARPETA, RELATIU)
+AVIS = os.path.join(CARPETA, "aviso.bin")  # per aqui l'emulador rep els avisos
 
 
 def carrega():
     try:
         with open(FITXER, encoding="utf-8") as f:
             d = json.load(f)
-        return {"dosbox": str(d.get("dosbox", "")), "jocs": dict(d.get("jocs", {}))}
+        return {"emulador": str(d.get("emulador", "")), "jocs": dict(d.get("jocs", {}))}
     except (OSError, ValueError, AttributeError, TypeError):
-        return {"dosbox": "", "jocs": {}}
+        return {"emulador": "", "jocs": {}}
+
+
+def emulador(d):
+    """El nostre emulador: el del costat o el que s'ha indicat. "" si no hi es."""
+    return next((c for c in (EMULADOR, d["emulador"]) if os.path.isfile(c)), "")
 
 
 def desa(d):
@@ -96,26 +60,24 @@ def empremta(cami):
 
 def versio_correcta(fitxa, carpeta):
     ll = fitxa["llanca"]
-    cami = troba(carpeta, ll["programa"])
-    if not cami:
+    programa = troba(carpeta, "/".join(x for x in (ll.get("subcarpeta"), ll["programa"]) if x))
+    cami = troba(carpeta, ll["comprova"]) if "comprova" in ll else programa
+    if not programa or not cami:
         raise ErrorLogros(t(
             f"En aquesta carpeta no hi ha {ll['programa']}. Tria la carpeta on hi ha el joc instal·lat.",
             f"En esta carpeta no está {ll['programa']}. Elige la carpeta donde está instalado el juego."))
     return empremta(cami) == ll["sha256"]
 
 
-def dosbox_probable(carpeta_joc):
-    """El que hi hagi al costat del programa o, si el joc es d'eXoDOS, el seu."""
-    exo = os.path.dirname(os.path.dirname(os.path.abspath(carpeta_joc)))
-    for c in (os.path.join(CARPETA, "dosbox", "DOSBox.exe"),
-              os.path.join(exo, "emulators", "dosbox", "ece4230", "DOSBox.exe")):
-        if os.path.isfile(c):
-            return c
-    return ""
-
-
-def configuracio(fitxa, carpeta, propi=False):
+def configuracio(fitxa, carpeta):
     ll, carpeta = fitxa["llanca"], os.path.abspath(carpeta)
+    ajustos = {"dosbox": [f"memsize = {ll['memoria']}", "startup_verbosity = quiet"],
+               "sdl": ["fullscreen = false"]}
+    if ll["cicles"] != "auto":
+        ajustos["cpu"] = [f"cpu_cycles = {ll['cicles']}", f"cpu_cycles_protected = {ll['cicles']}"]
+    for clau, valor in {"machine": "svga_s3", **ll.get("ajustos", {})}.items():
+        ajustos.setdefault(AJUSTOS[clau][0], []).append(f"{clau} = {valor}")
+
     pare, nom = os.path.split(carpeta)
     linies = ["@echo off"]
     # Amb un nom valid a DOS es munta la carpeta de sobre, igual que fa eXoDOS
@@ -126,21 +88,22 @@ def configuracio(fitxa, carpeta, propi=False):
     cds = [c for c in (troba(carpeta, x) for x in ll.get("cds", [])) if c]
     if cds:
         linies.insert(2, "imgmount d " + " ".join(f'"{c}"' for c in cds) + " -t cdrom")
-    linies += ["cls", ll["programa"], "exit"]
-    if propi:
-        c = ll["cicles"]
-        return CONF_PROPI.format(
-            memoria=ll["memoria"], autoexec="\n".join(linies),
-            cicles="" if c == "auto" else f"cpu_cycles = {c}\ncpu_cycles_protected = {c}\n")
-    return CONF.format(memoria=ll["memoria"], cicles=ll["cicles"], autoexec="\n".join(linies))
+    if ll.get("subcarpeta"):
+        linies.append("cd " + ll["subcarpeta"].replace("/", "\\"))
+    linies += ["cls", ("call " if ll["programa"].lower().endswith(".bat") else "") + ll["programa"],
+               "exit"]
+    return "\n".join([x for seccio, valors in ajustos.items() for x in (f"[{seccio}]", *valors)]
+                     + ["[autoexec]", *linies, ""])
 
 
-def obre(fitxa, carpeta, dosbox, avis=None):
-    """Obre el joc i torna el proces de DOSBox.
+def obre(fitxa, carpeta, dosbox, avis):
+    """Obre el joc i torna el proces de l'emulador.
 
-    «avis» es el fitxer on l'emulador propi mira si hi ha un logro per mostrar.
+    «avis» es el fitxer on l'emulador mira si hi ha un logro per mostrar.
     """
-    propi = avis is not None
+    for vell in (avis, avis + ".tmp"):
+        if os.path.exists(vell):
+            os.remove(vell)
     if not os.path.isfile(dosbox):
         raise ErrorLogros(t("No trobo DOSBox. Torna a indicar on es.",
                             "No se encuentra el emulador. Vuelve a descomprimir el programa entero."))
@@ -150,16 +113,14 @@ def obre(fitxa, carpeta, dosbox, avis=None):
         # DOSBox llegeix la configuracio en la codificacio de Windows
         with open(cami, "w", encoding="mbcs" if sys.platform == "win32" else "utf-8",
                   errors="strict") as f:
-            f.write(configuracio(fitxa, carpeta, propi))
+            f.write(configuracio(fitxa, carpeta))
     except UnicodeEncodeError:
         raise ErrorLogros(t(
             "La ruta del joc té lletres que DOSBox no entén. Mou-lo a una carpeta senzilla, com C:\\Jocs.",
             "La ruta del juego tiene letras que DOSBox no entiende. Muévelo a una carpeta como C:\\Juegos."))
     try:
-        ordre = ([dosbox, "--noprimaryconf", "--conf", cami] if propi
-                 else [dosbox, "-conf", cami, "-noconsole"])
-        entorn = {**os.environ, "DOSARCHIEVEMENTS_NOTIFY": avis} if propi else None
-        return subprocess.Popen(ordre, cwd=TEMP, env=entorn,
+        return subprocess.Popen([dosbox, "--noprimaryconf", "--conf", cami], cwd=TEMP,
+                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": avis},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
     except OSError as e:

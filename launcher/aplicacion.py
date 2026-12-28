@@ -11,7 +11,7 @@ from PIL import ImageTk
 import avis
 import llancador
 import logros_dos as nucli
-from logros_dos import (CARPETA, CARPETA_JOCS, FITXER_COMPTE, FITXER_PROGRES, ErrorClau,
+from logros_dos import (CARPETA_JOCS, FITXER_COMPTE, FITXER_PROGRES, ErrorClau,
                         ErrorLogros, Joc, Seguidor, afegeix, baixa_logros, carrega_compte,
                         carrega_fitxa, carrega_progres, crida, desa_json, pendents, servidor, treu)
 
@@ -20,7 +20,6 @@ nucli.IDIOMA = "es"
 AZUL, AZUL2, GRIS, NEGRO = "#0000aa", "#000066", "#aaaaaa", "#000000"
 BLANCO, AMARILLO, CIAN, ROJO = "#ffffff", "#ffff55", "#55ffff", "#aa0000"
 LETRA = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
-AVISO = os.path.join(CARPETA, "aviso.bin")
 
 ESTADOS = {"Esperant": "Pendiente", "En pausa": "En pausa", "Falta una adreça": "No disponible",
            "Ja ho tenies: baixa i torna-hi": "Ya lo tenías: baja y vuelve a llegar",
@@ -274,10 +273,7 @@ class App(tk.Tk):
                 parent=self):
             return
         self.avisos = []
-        for f in (AVISO, AVISO + ".tmp"):
-            if os.path.exists(f):
-                os.remove(f)
-        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, avis=AVISO)
+        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, llancador.AVIS)
         self.b_jugar.config(state="disabled", text="JUGANDO")
         self.b_carpeta.config(state="disabled")
         self.di("Abriendo el juego..." if con_logros else "Jugando sin logros.")
@@ -317,8 +313,8 @@ class App(tk.Tk):
             if s["text"] != texto:
                 s.config(text=texto)
         # El emulador borra el archivo al mostrarlo: entonces cabe el siguiente
-        if self.avisos and not os.path.exists(AVISO):
-            avis.escriu(self.avisos.pop(0), AVISO)
+        if self.avisos and not os.path.exists(llancador.AVIS):
+            avis.escriu(self.avisos.pop(0), llancador.AVIS)
 
     def termina(self):
         if self.memoria:

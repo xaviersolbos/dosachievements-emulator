@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 7
+VERSIO = 8
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 MAX_RAM = 64 * 1024 * 1024
@@ -344,17 +344,50 @@ class Seguidor:
         return nous
 
 
+# Ajustos de l'emulador que pot portar un joc: seccio i valors que s'accepten
+AJUSTOS = {
+    "machine": ("dosbox", {"hercules", "cga_mono", "cga", "pcjr", "tandy", "ega", "svga_s3",
+                           "svga_et3000", "svga_et4000", "svga_paradise", "vesa_nolfb", "vesa_oldvbe"}),
+    "core": ("cpu", {"auto", "normal", "simple", "dynamic"}),
+    "cputype": ("cpu", {"auto", "386", "386_fast", "386_prefetch", "486", "pentium", "pentium_mmx"}),
+    "sbtype": ("sblaster", {"gb", "sb1", "sb2", "sbpro1", "sbpro2", "sb16", "ess", "none"}),
+    "sbbase": ("sblaster", {"220", "240", "260", "280", "2a0", "2c0", "2e0", "300"}),
+    "irq": ("sblaster", {"3", "5", "7", "9", "10", "11", "12"}),
+    "dma": ("sblaster", {"0", "1", "3", "5", "6", "7"}),
+    "hdma": ("sblaster", {"0", "1", "3", "5", "6", "7"}),
+    "oplmode": ("sblaster", {"auto", "opl2", "dualopl2", "opl3", "opl3gold", "esfm", "none"}),
+    "gus": ("gus", {"on", "off"}),
+    "gusbase": ("gus", {"210", "220", "230", "240", "250", "260"}),
+    "gusirq": ("gus", {"2", "3", "5", "7", "11", "12", "15"}),
+    "gusdma": ("gus", {"1", "3", "5", "6", "7"}),
+    "tandy": ("speaker", {"auto", "on", "psg", "off"}),
+    "lpt_dac": ("speaker", {"none", "disney", "covox", "ston1"}),
+    "ps1audio": ("speaker", {"on", "off"}),
+    "joysticktype": ("joystick", {"auto", "2axis", "4axis", "4axis_2", "fcs", "ch", "hidden", "disabled"}),
+    "timed": ("joystick", {"on", "off"}),
+    "xms": ("dos", {"on", "off"}),
+    "ems": ("dos", {"on", "off", "emsboard", "emm386"}),
+    "umb": ("dos", {"on", "off"}),
+}
+
+
 def valida_llanca(ll, nom):
     """Les dades per obrir el joc no poden portar ordres ni sortir de la seva carpeta."""
     def es(v, patro):
         return isinstance(v, str) and re.fullmatch(patro, v)
-    part = r"[A-Za-z0-9_-][A-Za-z0-9_. -]*"
-    if not (es(ll["programa"], r"[A-Za-z0-9_-]{1,8}\.(EXE|COM|exe|com)")
+    part, curt = r"[A-Za-z0-9_-][A-Za-z0-9_. -]*", r"[A-Za-z0-9_-]{1,8}"
+    cds, ajustos = ll.get("cds", []), ll.get("ajustos", {})
+    if not (es(ll["programa"], rf"{curt}\.(?i:exe|com|bat)")
+            and es(ll.get("subcarpeta", ""), rf"({curt}(/{curt})*)?")
+            and es(ll.get("comprova", "A.EXE"), rf"({part}/)*{part}")
             and es(ll["sha256"], r"[0-9a-f]{64}")
             and type(ll["memoria"]) is int and 1 <= ll["memoria"] <= 64
             and es(ll["cicles"], r"auto|max|\d{2,6}")
-            and isinstance(ll.get("cds", []), list)
-            and all(es(c, rf"{part}(/{part})*\.(cue|iso|CUE|ISO)") for c in ll.get("cds", []))):
+            and isinstance(cds, list)
+            and all(es(c, rf"({part}/)*{part}\.(?i:cue|iso)") for c in cds)
+            and isinstance(ajustos, dict)
+            and all(k in AJUSTOS and isinstance(v, str) and v in AJUSTOS[k][1]
+                    for k, v in ajustos.items())):
         raise ErrorLogros(f"{nom}: les dades per obrir el joc son incorrectes.")
 
 
@@ -617,7 +650,7 @@ def finestra(amplia=None):
             self.jugar = ttk.Button(dalt, text="Jugar", command=self.prova(self.juga))
             self.jugar.pack(side="left", padx=(0, 6))
             self.obert = None  # DOSBox que hem obert nosaltres
-            ttk.Button(dalt, text="Connecta amb DOSBox",
+            ttk.Button(dalt, text="Connecta amb el joc",
                        command=self.prova(self.connecta)).pack(side="left")
             self.estat = ttk.Label(dalt, text="Obre el joc i prem Connecta.")
             self.estat.pack(side="left", padx=10)
@@ -857,7 +890,7 @@ def finestra(amplia=None):
         # -- accions
         def cal_joc(self):
             if not self.joc:
-                raise ErrorLogros("Primer prem «Connecta amb DOSBox».")
+                raise ErrorLogros("Primer obre el joc amb el botó Jugar.")
 
         def tria_carpeta(self):
             """Demana on es el joc i comprova que hi sigui. Torna "" si es cancel·la."""
@@ -879,8 +912,7 @@ def finestra(amplia=None):
         def juga(self):
             import llancador as ll
             if not getattr(self, "fitxa", None) or "llanca" not in self.fitxa:
-                raise ErrorLogros("Aquest joc encara no es pot obrir des d'aquí. "
-                                  "Obre'l amb DOSBox i prem «Connecta amb DOSBox».")
+                raise ErrorLogros("Aquest joc encara no es pot obrir des d'aquí.")
             if self.obert and self.obert.poll() is None:
                 raise ErrorLogros("El joc ja està obert.")
             d = ll.carrega()
@@ -896,17 +928,21 @@ def finestra(amplia=None):
                     f"{self.fitxa.get('versio', '')}\n\nPots jugar, però sense logros. Vols jugar?",
                     parent=self):
                 return
-            dosbox = d["dosbox"] if os.path.isfile(d["dosbox"]) else ll.dosbox_probable(carpeta)
-            if not dosbox:
-                dosbox = filedialog.askopenfilename(
-                    parent=self, title="On és DOSBox?",
-                    filetypes=[("DOSBox", "*.exe" if sys.platform == "win32" else "*")])
-                if not dosbox:
+            emulador = ll.emulador(d)
+            if not emulador:
+                programa = filedialog.askopenfilename(
+                    parent=self, title="On és DosArchievements.exe? Hi ha l'emulador que fem servir",
+                    filetypes=[("DosArchievements", "*.exe" if sys.platform == "win32" else "*")])
+                if not programa:
                     return
-                d["dosbox"] = dosbox
+                d["emulador"] = os.path.join(os.path.dirname(programa), ll.RELATIU)
+                emulador = ll.emulador(d)
+                if not emulador:
+                    raise ErrorLogros("En aquesta carpeta no hi ha l'emulador. Tria el "
+                                      "DosArchievements.exe que vas baixar de GitHub.")
                 ll.desa(d)
             self.desconnecta()
-            self.obert = ll.obre(self.fitxa, carpeta, dosbox)
+            self.obert = ll.obre(self.fitxa, carpeta, emulador, ll.AVIS)
             if amb_logros:
                 self.estat.config(text="Obrint el joc...")
                 self.after(2000, lambda p=self.obert: self.espera_joc(p, 60))
