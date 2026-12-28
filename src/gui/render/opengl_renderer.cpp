@@ -5,6 +5,7 @@
 
 #if C_OPENGL
 
+#include "achievements/achievements.h"
 #include "gui/private/common.h"
 #include "private/auto_shader_switcher.h"
 #include "private/shader_manager.h"
@@ -444,6 +445,64 @@ void OpenGlRenderer::PrepareFrame()
 	}
 }
 
+void OpenGlRenderer::DrawAchievementCard()
+{
+	int canvas_width_px  = 0;
+	int canvas_height_px = 0;
+	SDL_GL_GetDrawableSize(window, &canvas_width_px, &canvas_height_px);
+
+	const auto card = ACHIEVEMENTS_GetCard(canvas_height_px);
+	if (!card) {
+		return;
+	}
+
+	// Copying from a framebuffer needs no shaders, so it can't disturb the
+	// state of the shader pipeline
+	GLuint card_texture = 0;
+	glGenTextures(1, &card_texture);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, card_texture);
+	glTexImage2D(GL_TEXTURE_2D,
+	             0,
+	             GL_RGBA8,
+	             card->width,
+	             card->height,
+	             0,
+	             GL_BGRA,
+	             GL_UNSIGNED_INT_8_8_8_8_REV,
+	             card->pixels.data());
+
+	GLuint card_framebuffer = 0;
+	glGenFramebuffers(1, &card_framebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, card_framebuffer);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
+	                       GL_COLOR_ATTACHMENT0,
+	                       GL_TEXTURE_2D,
+	                       card_texture,
+	                       0);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+	const auto right = canvas_width_px - AchievementCardMarginPx;
+	const auto top   = canvas_height_px - AchievementCardMarginPx;
+
+	// The window's origin is at the bottom left, so the card is flipped
+	glBlitFramebuffer(0,
+	                  0,
+	                  card->width,
+	                  card->height,
+	                  right - card->width,
+	                  top,
+	                  right,
+	                  top - card->height,
+	                  GL_COLOR_BUFFER_BIT,
+	                  GL_NEAREST);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glDeleteFramebuffers(1, &card_framebuffer);
+	glDeleteTextures(1, &card_texture);
+}
+
 void OpenGlRenderer::PresentFrame()
 {
 	shader_pipeline->Render(vao);
@@ -457,6 +516,8 @@ void OpenGlRenderer::PresentFrame()
 		//
 		GFX_CaptureRenderedImage();
 	}
+
+	DrawAchievementCard();
 
 	// Present frame
 	SDL_GL_SwapWindow(window);

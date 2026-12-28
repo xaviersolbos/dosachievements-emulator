@@ -82,6 +82,8 @@ public:
 	SdlRenderer& operator=(const SdlRenderer&) = delete;
 
 private:
+	void DrawAchievementCard();
+
 	bool InitRenderer(const std::string& render_driver);
 
 	uint32_t OpenGlDriverCrashWorkaround(const std::string_view render_driver) const;

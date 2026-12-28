@@ -5,8 +5,17 @@
 #define DOSBOX_ACHIEVEMENTS_H
 
 #include <cstdint>
+#include <vector>
 
 #include "hardware/input/keyboard.h"
+
+struct AchievementCard {
+	int width  = 0;
+	int height = 0;
+
+	// 32-bit BGRX
+	std::vector<uint32_t> pixels = {};
+};
 
 // Shows the notifications that the DosArchievements launcher leaves in the file
 // named by the DOSARCHIEVEMENTS_NOTIFY environment variable. Does nothing when
@@ -19,8 +28,11 @@ void ACHIEVEMENTS_Init();
 // themselves never leave the emulator.
 void ACHIEVEMENTS_NotifyKeyPressed(const KBD_KEYS key);
 
-// Draws the current notification on top of a finished 32-bit BGRX frame
-void ACHIEVEMENTS_DrawOverlay(uint32_t* pixels, const int width,
-                              const int height, const int pitch_bytes);
+// The notification to show in the top right corner of the window, or nullptr if
+// there is none. It must be drawn at its own size, in window pixels.
+const AchievementCard* ACHIEVEMENTS_GetCard(const int canvas_height_px);
+
+// Distance from the notification to the edges of the window
+constexpr auto AchievementCardMarginPx = 16;
 
 #endif

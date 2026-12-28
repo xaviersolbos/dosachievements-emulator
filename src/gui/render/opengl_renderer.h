@@ -78,6 +78,8 @@ public:
 	OpenGlRenderer& operator=(const OpenGlRenderer&) = delete;
 
 private:
+	void DrawAchievementCard();
+
 	SDL_Window* CreateSdlWindow(const int x, const int y, const int width,
 	                            const int height,
 	                            const uint32_t sdl_window_flags);

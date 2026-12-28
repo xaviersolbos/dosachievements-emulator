@@ -53,21 +53,27 @@ def retalla(text, font, ample):
     return text.rstrip() + "..."
 
 
-def targeta(logro, ample, alt, marge, linies):
-    """«linies» es una llista de (text, estil, mida, color)."""
+MARGE, AMPLE_MAX = 7, 360  # pixels de la finestra, a mida normal
+
+
+def targeta(logro, linies, escala):
+    """«linies» es una llista de (text, estil, mida, color). L'amplada s'ajusta al text."""
+    fonts = [lletra(estil, mida * escala) for _, estil, mida, _ in linies]
+    altures = [round(mida * 1.3 * escala) for _, _, mida, _ in linies]
+    marge = MARGE * escala
+    costat = sum(altures)
+    alt, x = costat + 2 * marge, costat + 2 * marge + 2 * escala
+    espai = AMPLE_MAX * escala - x - marge
+    textos = [retalla(text, f, espai) for (text, *_), f in zip(linies, fonts)]
+    ample = x + round(max(f.getlength(text) for text, f in zip(textos, fonts))) + marge + 2 * escala
+
     im = Image.new("RGB", (ample, alt), BLAU)
     d = ImageDraw.Draw(im)
-    d.rectangle((0, 0, ample - 1, alt - 1), outline=BLANC)
-    if marge > 4:
-        d.rectangle((2, 2, ample - 3, alt - 3), outline=BLANC)
-    costat = alt - 2 * marge
+    d.rectangle((0, 0, ample - 1, alt - 1), outline=BLANC, width=escala)
     im.paste(imatge(logro, costat), (marge, marge))
-    x, espai = marge + costat + marge + 2, ample - costat - 4 * marge
-    altures = [mida * 1.25 for _, _, mida, _ in linies]
-    y = (alt - sum(altures)) / 2
-    for (text, estil, mida, color), a in zip(linies, altures):
-        f = lletra(estil, mida)
-        d.text((x, y + a / 2), retalla(text, f, espai), font=f, fill=color, anchor="lm")
+    y = marge
+    for text, f, a, (_, _, _, color) in zip(textos, fonts, altures, linies):
+        d.text((x, y + a / 2), text, font=f, fill=color, anchor="lm")
         y += a
     return im
 
@@ -79,15 +85,12 @@ def avis_truc(fitxa):
 
 
 def targetes(logro):
-    if logro.get("truc"):
-        punts = curt = "Has usado un truco"
-    else:
-        curt, punts = "Logro desbloqueado", f"Logro desbloqueado · {logro['punts']} puntos"
-    return [targeta(logro, 340, 76, 8, [(punts, "normal", 13, CIAN),
-                                        (logro["titol"], "negreta", 18, GROC),
-                                        (logro["descripcio"], "normal", 13, BLANC)]),
-            targeta(logro, 200, 36, 4, [(curt, "normal", 10, CIAN),
-                                        (logro["titol"], "negreta", 12, GROC)])]
+    """La mateixa targeta a dues mides: la gran es per a pantalles de molta resolucio."""
+    linies = [("Has usado un truco" if logro.get("truc")
+               else f"Logro desbloqueado · {logro['punts']} puntos", "normal", 11, CIAN),
+              (logro["titol"], "negreta", 14, GROC),
+              (logro["descripcio"], "normal", 11, BLANC)]
+    return [targeta(logro, linies, escala) for escala in (2, 1)]
 
 
 def escriu(logro, cami):

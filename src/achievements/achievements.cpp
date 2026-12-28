@@ -24,24 +24,18 @@ CHECK_NARROWING();
 // A notification file holds the same card in two sizes, the larger one first.
 // Each card is a little-endian 16-bit width and height, followed by its 32-bit
 // BGRX pixels.
-struct Card {
-	int width                    = 0;
-	int height                   = 0;
-	std::vector<uint32_t> pixels = {};
-};
-
 constexpr auto CardsPerFile  = 2;
-constexpr auto MaxCardWidth  = 640;
-constexpr auto MaxCardHeight = 200;
+constexpr auto MaxCardWidth  = 1024;
+constexpr auto MaxCardHeight = 256;
 
 constexpr auto PollIntervalMs = 100;
 constexpr auto ShowForMs      = 5000;
 
 static struct {
-	std_fs::path file       = {};
-	std::vector<Card> cards = {};
-	int ms_until_poll       = 0;
-	int64_t hide_at_ms      = 0;
+	std_fs::path file                  = {};
+	std::vector<AchievementCard> cards = {};
+	int ms_until_poll                  = 0;
+	int64_t hide_at_ms                 = 0;
 
 	std_fs::path cheat_file         = {};
 	std::vector<std::string> cheats = {};
@@ -50,16 +44,16 @@ static struct {
 
 using FilePtr = std::unique_ptr<FILE, int (*)(FILE*)>;
 
-static std::optional<Card> read_card(FILE* file)
+static std::optional<AchievementCard> read_card(FILE* file)
 {
 	uint8_t header[4] = {};
 	if (fread(header, sizeof(header), 1, file) != 1) {
 		return {};
 	}
 
-	Card card   = {};
-	card.width  = header[0] | (header[1] << 8);
-	card.height = header[2] | (header[3] << 8);
+	AchievementCard card = {};
+	card.width           = header[0] | (header[1] << 8);
+	card.height          = header[2] | (header[3] << 8);
 
 	if (card.width < 1 || card.width > MaxCardWidth || card.height < 1 ||
 	    card.height > MaxCardHeight) {
@@ -76,14 +70,14 @@ static std::optional<Card> read_card(FILE* file)
 	return card;
 }
 
-static std::vector<Card> read_cards(const std_fs::path& path)
+static std::vector<AchievementCard> read_cards(const std_fs::path& path)
 {
 	const FilePtr file(fopen(path.string().c_str(), "rb"), fclose);
 	if (!file) {
 		return {};
 	}
 
-	std::vector<Card> cards = {};
+	std::vector<AchievementCard> cards = {};
 	for (auto i = 0; i < CardsPerFile; ++i) {
 		auto card = read_card(file.get());
 		if (!card) {
@@ -180,32 +174,15 @@ void ACHIEVEMENTS_Init()
 	}
 }
 
-void ACHIEVEMENTS_DrawOverlay(uint32_t* pixels, const int width,
-                              const int height, const int pitch_bytes)
+const AchievementCard* ACHIEVEMENTS_GetCard(const int canvas_height_px)
 {
-	constexpr auto Margin = 6;
+	// About the height of a 1440p window and above
+	constexpr auto LargeCardMinCanvasHeightPx = 1400;
 
 	if (state.cards.empty()) {
-		return;
+		return nullptr;
 	}
-
-	// Low-resolution modes get the smaller card
-	const auto& large = state.cards.front();
-	const auto& card  = (large.width <= width * 2 / 3) ? large
-	                                                   : state.cards.back();
-
-	if (card.width + Margin > width || card.height + Margin > height) {
-		return;
-	}
-
-	const auto pitch_pixels = pitch_bytes / static_cast<int>(sizeof(uint32_t));
-
-	auto src = card.pixels.data();
-	auto dest = pixels + Margin * pitch_pixels + (width - Margin - card.width);
-
-	for (auto y = 0; y < card.height; ++y) {
-		std::copy_n(src, card.width, dest);
-		src += card.width;
-		dest += pitch_pixels;
-	}
+	return (canvas_height_px >= LargeCardMinCanvasHeightPx)
+	             ? &state.cards.front()
+	             : &state.cards.back();
 }

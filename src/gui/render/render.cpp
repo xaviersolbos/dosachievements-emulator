@@ -14,7 +14,6 @@
 #include "private/auto_shader_switcher.h"
 #include "private/shader_manager.h"
 
-#include "achievements/achievements.h"
 #include "capture/capture.h"
 #include "config/config.h"
 #include "config/setup.h"
@@ -93,9 +92,6 @@ static bool is_deinterlacing()
 	return (render.deinterlacing_strength != DeinterlacingStrength::Off);
 }
 
-// The render backend's buffer for the frame being drawn, if it has been started
-static uint32_t* frame_pixels = nullptr;
-
 static bool maybe_gfx_start_update()
 {
 	uint32_t* pixel_data = nullptr;
@@ -104,7 +100,6 @@ static bool maybe_gfx_start_update()
 	if (!GFX_StartUpdate(pixel_data, pitch)) {
 		return false;
 	}
-	frame_pixels = pixel_data;
 
 	if (is_deinterlacing()) {
 		// Write the scaled output to a temporary buffer first
@@ -282,8 +277,6 @@ bool RENDER_StartUpdate()
 
 static void halt_render()
 {
-	frame_pixels = nullptr;
-
 	RENDER_DrawLine = empty_line_handler;
 	GFX_EndUpdate();
 
@@ -375,14 +368,6 @@ void RENDER_EndUpdate([[maybe_unused]] bool abort)
 	// Only deinterlace the output if the frame has changed
 	if (is_deinterlacing() && render.updating_frame) {
 		deinterlace_rendered_output();
-	}
-
-	if (frame_pixels) {
-		ACHIEVEMENTS_DrawOverlay(frame_pixels,
-		                         render.scale.out_width,
-		                         render.scale.out_height,
-		                         render.scale.out_pitch);
-		frame_pixels = nullptr;
 	}
 
 	GFX_EndUpdate();

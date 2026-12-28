@@ -5,6 +5,7 @@
 
 #include "gui/private/common.h"
 
+#include "achievements/achievements.h"
 #include "capture/capture.h"
 #include "config/setup.h"
 #include "misc/video.h"
@@ -338,6 +339,45 @@ void SdlRenderer::PrepareFrame()
 	}
 }
 
+void SdlRenderer::DrawAchievementCard()
+{
+	int canvas_width_px  = 0;
+	int canvas_height_px = 0;
+	SDL_GetRendererOutputSize(renderer, &canvas_width_px, &canvas_height_px);
+
+	const auto card = ACHIEVEMENTS_GetCard(canvas_height_px);
+	if (!card) {
+		return;
+	}
+
+	const auto card_texture = SDL_CreateTexture(renderer,
+	                                            SDL_PIXELFORMAT_XRGB8888,
+	                                            SDL_TEXTUREACCESS_STATIC,
+	                                            card->width,
+	                                            card->height);
+	if (!card_texture) {
+		return;
+	}
+	SDL_UpdateTexture(card_texture,
+	                  nullptr,
+	                  card->pixels.data(),
+	                  card->width * static_cast<int>(sizeof(uint32_t)));
+
+	const SDL_Rect dest = {canvas_width_px - AchievementCardMarginPx - card->width,
+	                       AchievementCardMarginPx,
+	                       card->width,
+	                       card->height};
+
+	// The viewport only covers the DOS image, not the whole window
+	SDL_Rect viewport = {};
+	SDL_RenderGetViewport(renderer, &viewport);
+	SDL_RenderSetViewport(renderer, nullptr);
+	SDL_RenderCopy(renderer, card_texture, nullptr, &dest);
+	SDL_RenderSetViewport(renderer, &viewport);
+
+	SDL_DestroyTexture(card_texture);
+}
+
 void SdlRenderer::PresentFrame()
 {
 	assert(texture);
@@ -353,6 +393,8 @@ void SdlRenderer::PresentFrame()
 		//
 		GFX_CaptureRenderedImage();
 	}
+
+	DrawAchievementCard();
 
 	SDL_RenderPresent(renderer);
 }
