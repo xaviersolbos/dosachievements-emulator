@@ -117,13 +117,7 @@ jobs:
           name: DosArchievements-windows
           path: DosArchievements
 
-      - name: Publish release
+      - name: Add the package to the release
         run: |
           zip -qr DosArchievements-windows.zip DosArchievements
-          gh release create "$GITHUB_REF_NAME" DosArchievements-windows.zip \
-              --latest --title "DosArchievements ${GITHUB_REF_NAME#dosarchievements-}" \
-              --notes "Logros para juegos de MS-DOS, con el emulador incluido.
-
-          Descomprime el archivo entero y abre DosArchievements.exe. Los juegos no están incluidos.
-
-          El emulador se basa en [DOSBox Staging](https://www.dosbox-staging.org/) 0.83.1. El código fuente de esta versión está en este mismo repositorio, con licencia GPL-2.0-or-later."
+          gh release upload "$GITHUB_REF_NAME" DosArchievements-windows.zip --clobber
