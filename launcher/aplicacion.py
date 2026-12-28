@@ -14,6 +14,7 @@ import logros_dos as nucli
 from logros_dos import (CARPETA_JOCS, FITXER_COMPTE, FITXER_PROGRES, ErrorClau,
                         ErrorLogros, Joc, Seguidor, afegeix, baixa_logros, carrega_compte,
                         carrega_fitxa, carrega_progres, crida, desa_json, pendents, servidor, treu)
+from tiempo import Tiempo, ventana_activa
 
 nucli.IDIOMA = "es"
 
@@ -55,6 +56,7 @@ class App(tk.Tk):
         self.progreso = carrega_progres()
         self.cuenta = carrega_compte()
         self.ajustes = llancador.carrega()
+        self.tiempo = Tiempo()
         self.juegos, self.juego = [], None
         self.proceso = self.memoria = self.seguidor = None
         self.avisos, self.enviando, self.fotos = [], False, {}
@@ -370,10 +372,12 @@ class App(tk.Tk):
                 try:
                     self.memoria = Joc(self.proceso.pid, "emulador")
                     self.seguidor = Seguidor(self.juego, self.progreso.get(self.juego["id"], []))
+                    self.tiempo.empieza(self.juego["id"])
                     self.di("Los logros están activados.")
                 except ErrorLogros:
                     espera = 1000  # el emulador todavía está arrancando
             elif self.memoria:
+                self.tiempo.pasa(ventana_activa(self.proceso.pid))
                 self.lee()
         finally:
             self.after(espera, self.vigila, con_logros)
@@ -402,6 +406,8 @@ class App(tk.Tk):
         if self.memoria:
             self.memoria.tanca()
         self.proceso = self.memoria = self.seguidor = None
+        self.tiempo.termina()
+        self.sincroniza()
         self.b_jugar.config(text="JUGAR")
         self.di("Pulsa JUGAR cuando quieras.")
         self.pinta_juego()
@@ -411,6 +417,7 @@ class App(tk.Tk):
                 "DosArchievements", "Si cierras esta ventana, el juego seguirá abierto pero sin "
                 "logros. ¿Quieres cerrarla?", parent=self):
             return
+        self.tiempo.guarda()
         self.destroy()
 
     # ------------------------------------------------------------ cuenta
@@ -503,16 +510,17 @@ class App(tk.Tk):
                            lambda r: fin(), fin)
 
     def sincroniza(self, siempre=False):
-        """Envía los logros nuevos y recibe los que la cuenta ya tiene en la web."""
+        """Envía los logros nuevos y el tiempo jugado, y recibe los logros que ya tiene la cuenta."""
         if not self.cuenta or self.enviando:
             return
-        nuevos = pendents(self.progreso, self.cuenta)
-        if not nuevos and not siempre:
+        nuevos, partidas = pendents(self.progreso, self.cuenta), self.tiempo.pendientes()
+        if not nuevos and not partidas and not siempre:
             return
         self.enviando = True
 
         def bien(r):
             self.enviando = False
+            self.tiempo.recibidas(partidas, r.get("partidas", []))
             todos = r.get("todos", [])
             antes = {j: list(v) for j, v in self.progreso.items()}
             afegeix(self.progreso, todos)
@@ -531,9 +539,10 @@ class App(tk.Tk):
             elif not self.proceso:
                 self.olvida("La web ha desconectado este ordenador. Vuelve a entrar.")
         self.segundo_plano(lambda: crida("enviar", {"llave": self.cuenta["llave"],
-                                                    "logros": nuevos[:1000]}), bien, mal)
+                                                    "logros": nuevos[:1000], "partidas": partidas}), bien, mal)
 
     def cada_minuto(self):
+        self.tiempo.guarda()
         self.sincroniza()
         self.after(60_000, self.cada_minuto)
 

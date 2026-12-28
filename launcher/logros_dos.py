@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 11
+VERSIO = 12
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 MAX_RAM = 64 * 1024 * 1024
