@@ -22,6 +22,12 @@ def lletra(estil, mida):
 
 def imatge(logro, mida):
     """La del logro o, si no en te, una medalla."""
+    if logro.get("truc"):
+        im = Image.new("RGB", (mida, mida), (85, 0, 0))
+        d, a = ImageDraw.Draw(im), mida // 4
+        for x in ((a, a, mida - a, mida - a), (a, mida - a, mida - a, a)):
+            d.line(x, fill=(255, 85, 85), width=max(mida // 8, 2))
+        return im
     cami = cami_imatge(logro)
     if cami:
         try:
@@ -66,12 +72,21 @@ def targeta(logro, ample, alt, marge, linies):
     return im
 
 
+def avis_truc(fitxa):
+    return {"truc": True, "titol": "Logros desactivados", "descripcio":
+            "Vuelve al menú para activarlos" if fitxa.get("partida")
+            else "Reabre el juego para activarlos"}
+
+
 def targetes(logro):
-    punts = f"Logro desbloqueado · {logro['punts']} puntos"
+    if logro.get("truc"):
+        punts = curt = "Has usado un truco"
+    else:
+        curt, punts = "Logro desbloqueado", f"Logro desbloqueado · {logro['punts']} puntos"
     return [targeta(logro, 340, 76, 8, [(punts, "normal", 13, CIAN),
                                         (logro["titol"], "negreta", 18, GROC),
                                         (logro["descripcio"], "normal", 13, BLANC)]),
-            targeta(logro, 200, 36, 4, [("Logro desbloqueado", "normal", 10, CIAN),
+            targeta(logro, 200, 36, 4, [(curt, "normal", 10, CIAN),
                                         (logro["titol"], "negreta", 12, GROC)])]
 
 

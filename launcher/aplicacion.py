@@ -23,6 +23,7 @@ LETRA = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
 
 ESTADOS = {"Esperant": "Pendiente", "En pausa": "En pausa", "Falta una adreça": "No disponible",
            "Ja ho tenies: baixa i torna-hi": "Ya lo tenías: baja y vuelve a llegar",
+           "Trucs: no compta": "No cuenta: has usado un truco",
            "Fora de la partida": "Pendiente", "Començant la partida": "Pendiente"}
 
 
@@ -301,6 +302,9 @@ class App(tk.Tk):
     def lee(self):
         valores = {n: self.memoria.valor(int(v["adreca"], 16), v["tipus"]) if v.get("adreca") else None
                    for n, v in self.juego["variables"].items()}
+        if llancador.hi_ha_truc() and not self.seguidor.trampa:
+            self.seguidor.truc()
+            self.avisos.append(avis.avis_truc(self.juego))
         nuevos = self.seguidor.pas(valores)
         if nuevos:
             self.progreso[self.juego["id"]] = sorted(self.seguidor.fets)

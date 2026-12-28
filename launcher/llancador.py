@@ -18,6 +18,7 @@ TEMP = os.path.join(CARPETA, "dosbox-config")
 RELATIU = os.path.join("emulador", "dosbox.exe" if sys.platform == "win32" else "dosbox")
 EMULADOR = os.path.join(CARPETA, RELATIU)
 AVIS = os.path.join(CARPETA, "aviso.bin")  # per aqui l'emulador rep els avisos
+TRUC = os.path.join(CARPETA, "truco.bin")  # i per aqui diu que s'ha escrit un truc
 
 
 def carrega():
@@ -96,12 +97,21 @@ def configuracio(fitxa, carpeta):
                      + ["[autoexec]", *linies, ""])
 
 
+def hi_ha_truc():
+    """True una sola vegada per cada truc que s'escriu al joc."""
+    try:
+        os.remove(TRUC)
+        return True
+    except OSError:
+        return False
+
+
 def obre(fitxa, carpeta, dosbox, avis):
     """Obre el joc i torna el proces de l'emulador.
 
     «avis» es el fitxer on l'emulador mira si hi ha un logro per mostrar.
     """
-    for vell in (avis, avis + ".tmp"):
+    for vell in (avis, avis + ".tmp", TRUC):
         if os.path.exists(vell):
             os.remove(vell)
     if not os.path.isfile(dosbox):
@@ -120,7 +130,9 @@ def obre(fitxa, carpeta, dosbox, avis):
             "La ruta del juego tiene letras que DOSBox no entiende. Muévelo a una carpeta como C:\\Juegos."))
     try:
         return subprocess.Popen([dosbox, "--noprimaryconf", "--conf", cami], cwd=TEMP,
-                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": avis},
+                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": avis,
+                                     "DOSARCHIEVEMENTS_CHEATS": ";".join(fitxa.get("trucs", [])),
+                                     "DOSARCHIEVEMENTS_CHEAT_FILE": TRUC},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
     except OSError as e:

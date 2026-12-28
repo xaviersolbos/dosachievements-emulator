@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 8
+VERSIO = 9
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 MAX_RAM = 64 * 1024 * 1024
@@ -283,8 +283,12 @@ class Seguidor:
 
     def __init__(self, fitxa, fets):
         self.fitxa, self.fets = fitxa, set(fets)
-        self.espera = 0
+        self.espera, self.trampa = 0, False
         self.reinicia()
+
+    def truc(self):
+        """S'ha fet servir un truc: no compta res fins que s'acaba la partida."""
+        self.trampa = True
 
     def reinicia(self):
         self.abans, self.armat, self.compte = {}, set(), {}
@@ -296,13 +300,17 @@ class Seguidor:
             # Fora de la partida la memoria conserva valors vells: no compten
             dins = ara.get(p["variable"]) == p["valor"]
             if not dins:
-                self.espera = MARGE
+                self.espera, self.trampa = MARGE, False
             if not dins or self.espera:
                 self.espera -= dins
                 self.reinicia()
                 self.estats = {l["id"]: "Començant la partida" if dins else "Fora de la partida"
                                for l in self.fitxa["logros"]}
                 return []
+        if self.trampa:
+            self.reinicia()
+            self.estats = {l["id"]: "Trucs: no compta" for l in self.fitxa["logros"]}
+            return []
         nous = []
         for l in self.fitxa["logros"]:
             i = l["id"]
@@ -407,6 +415,12 @@ def valida(fitxa, nom):
         if p is not None and (p["variable"] not in fitxa["variables"]
                               or not isinstance(p["valor"], int)):
             raise ErrorLogros(f"{nom}: les dades de «en partida» son incorrectes.")
+        trucs = fitxa.get("trucs", [])
+        if not (isinstance(trucs, list) and len(trucs) <= 100
+                and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-z0-9 ]{2,38}", x)
+                        for x in trucs)):
+            raise ErrorLogros(f"{nom}: els trucs nomes poden tenir lletres sense accents, "
+                              "numeros i espais, i com a minim 3 caracters.")
         if "llanca" in fitxa:
             valida_llanca(fitxa["llanca"], nom)
         for l in fitxa["logros"]:
@@ -1059,6 +1073,11 @@ def finestra(amplia=None):
                             if v.get("adreca") else None)
             return ara
 
+        def mira_trucs(self):
+            import llancador as ll
+            if ll.hi_ha_truc():
+                self.seguidor.truc()
+
         def batec(self):
             try:
                 if self.joc and not self.joc.viu():
@@ -1069,6 +1088,7 @@ def finestra(amplia=None):
                     self.vars.config(text="   ".join(
                         f"{n}: {'sense adreça' if v is None else v}" for n, v in ara.items()))
                     if self.seguidor:
+                        self.mira_trucs()
                         nous = self.seguidor.pas(ara)
                         self.diag.config(text=self.text_seguint())
                         if nous:
