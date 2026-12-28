@@ -78,15 +78,13 @@ def targeta(logro, linies, escala):
     return im
 
 
-def avis_truc(fitxa):
-    return {"truc": True, "titol": "Logros desactivados", "descripcio":
-            "Vuelve al menú para activarlos" if fitxa.get("partida")
-            else "Reabre el juego para activarlos"}
+AVIS_TRUC = {"truc": True, "titol": "Truco bloqueado",
+             "descripcio": "Con los logros activados no se pueden usar"}
 
 
 def targetes(logro):
     """La mateixa targeta a dues mides: la gran es per a pantalles de molta resolucio."""
-    linies = [("Has usado un truco" if logro.get("truc")
+    linies = [("DosArchievements" if logro.get("truc")
                else f"Logro desbloqueado · {logro['punts']} puntos", "normal", 11, CIAN),
               (logro["titol"], "negreta", 14, GROC),
               (logro["descripcio"], "normal", 11, BLANC)]

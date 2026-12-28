@@ -23,7 +23,6 @@ LETRA = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
 
 ESTADOS = {"Esperant": "Pendiente", "En pausa": "En pausa", "Falta una adreça": "No disponible",
            "Ja ho tenies: baixa i torna-hi": "Ya lo tenías: baja y vuelve a llegar",
-           "Trucs: no compta": "No cuenta: has usado un truco",
            "Fora de la partida": "Pendiente", "Començant la partida": "Pendiente"}
 
 
@@ -274,7 +273,7 @@ class App(tk.Tk):
                 parent=self):
             return
         self.avisos = []
-        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, llancador.AVIS)
+        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, con_logros)
         self.b_jugar.config(state="disabled", text="JUGANDO")
         self.b_carpeta.config(state="disabled")
         self.di("Abriendo el juego..." if con_logros else "Jugando sin logros.")
@@ -302,9 +301,8 @@ class App(tk.Tk):
     def lee(self):
         valores = {n: self.memoria.valor(int(v["adreca"], 16), v["tipus"]) if v.get("adreca") else None
                    for n, v in self.juego["variables"].items()}
-        if llancador.hi_ha_truc() and not self.seguidor.trampa:
-            self.seguidor.truc()
-            self.avisos.append(avis.avis_truc(self.juego))
+        if llancador.hi_ha_truc() and avis.AVIS_TRUC not in self.avisos:
+            self.avisos.append(avis.AVIS_TRUC)
         nuevos = self.seguidor.pas(valores)
         if nuevos:
             self.progreso[self.juego["id"]] = sorted(self.seguidor.fets)

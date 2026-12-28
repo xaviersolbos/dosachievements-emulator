@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 9
+VERSIO = 10
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 MAX_RAM = 64 * 1024 * 1024
@@ -283,12 +283,8 @@ class Seguidor:
 
     def __init__(self, fitxa, fets):
         self.fitxa, self.fets = fitxa, set(fets)
-        self.espera, self.trampa = 0, False
+        self.espera = 0
         self.reinicia()
-
-    def truc(self):
-        """S'ha fet servir un truc: no compta res fins que s'acaba la partida."""
-        self.trampa = True
 
     def reinicia(self):
         self.abans, self.armat, self.compte = {}, set(), {}
@@ -300,17 +296,13 @@ class Seguidor:
             # Fora de la partida la memoria conserva valors vells: no compten
             dins = ara.get(p["variable"]) == p["valor"]
             if not dins:
-                self.espera, self.trampa = MARGE, False
+                self.espera = MARGE
             if not dins or self.espera:
                 self.espera -= dins
                 self.reinicia()
                 self.estats = {l["id"]: "Començant la partida" if dins else "Fora de la partida"
                                for l in self.fitxa["logros"]}
                 return []
-        if self.trampa:
-            self.reinicia()
-            self.estats = {l["id"]: "Trucs: no compta" for l in self.fitxa["logros"]}
-            return []
         nous = []
         for l in self.fitxa["logros"]:
             i = l["id"]
@@ -956,12 +948,15 @@ def finestra(amplia=None):
                                       "DosArchievements.exe que vas baixar de GitHub.")
                 ll.desa(d)
             self.desconnecta()
-            self.obert = ll.obre(self.fitxa, carpeta, emulador, ll.AVIS)
+            self.obert = ll.obre(self.fitxa, carpeta, emulador, self.amb_trucs_blocats() and amb_logros)
             if amb_logros:
                 self.estat.config(text="Obrint el joc...")
                 self.after(2000, lambda p=self.obert: self.espera_joc(p, 60))
             else:
                 self.estat.config(text="Jugant sense logros: la versió no coincideix.")
+
+        def amb_trucs_blocats(self):
+            return True
 
         def espera_joc(self, proces, intents):
             if proces is not self.obert or self.joc:
@@ -1073,11 +1068,6 @@ def finestra(amplia=None):
                             if v.get("adreca") else None)
             return ara
 
-        def mira_trucs(self):
-            import llancador as ll
-            if ll.hi_ha_truc():
-                self.seguidor.truc()
-
         def batec(self):
             try:
                 if self.joc and not self.joc.viu():
@@ -1088,7 +1078,6 @@ def finestra(amplia=None):
                     self.vars.config(text="   ".join(
                         f"{n}: {'sense adreça' if v is None else v}" for n, v in ara.items()))
                     if self.seguidor:
-                        self.mira_trucs()
                         nous = self.seguidor.pas(ara)
                         self.diag.config(text=self.text_seguint())
                         if nous:

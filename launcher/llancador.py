@@ -18,7 +18,7 @@ TEMP = os.path.join(CARPETA, "dosbox-config")
 RELATIU = os.path.join("emulador", "dosbox.exe" if sys.platform == "win32" else "dosbox")
 EMULADOR = os.path.join(CARPETA, RELATIU)
 AVIS = os.path.join(CARPETA, "aviso.bin")  # per aqui l'emulador rep els avisos
-TRUC = os.path.join(CARPETA, "truco.bin")  # i per aqui diu que s'ha escrit un truc
+TRUC = os.path.join(CARPETA, "truco.bin")  # i per aqui diu que ha blocat un truc
 
 
 def carrega():
@@ -98,7 +98,7 @@ def configuracio(fitxa, carpeta):
 
 
 def hi_ha_truc():
-    """True una sola vegada per cada truc que s'escriu al joc."""
+    """True una sola vegada per cada truc que ha blocat l'emulador."""
     try:
         os.remove(TRUC)
         return True
@@ -106,12 +106,9 @@ def hi_ha_truc():
         return False
 
 
-def obre(fitxa, carpeta, dosbox, avis):
-    """Obre el joc i torna el proces de l'emulador.
-
-    «avis» es el fitxer on l'emulador mira si hi ha un logro per mostrar.
-    """
-    for vell in (avis, avis + ".tmp", TRUC):
+def obre(fitxa, carpeta, dosbox, bloca_trucs):
+    """Obre el joc i torna el proces de l'emulador."""
+    for vell in (AVIS, AVIS + ".tmp", TRUC):
         if os.path.exists(vell):
             os.remove(vell)
     if not os.path.isfile(dosbox):
@@ -130,8 +127,8 @@ def obre(fitxa, carpeta, dosbox, avis):
             "La ruta del juego tiene letras que DOSBox no entiende. Muévelo a una carpeta como C:\\Juegos."))
     try:
         return subprocess.Popen([dosbox, "--noprimaryconf", "--conf", cami], cwd=TEMP,
-                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": avis,
-                                     "DOSARCHIEVEMENTS_CHEATS": ";".join(fitxa.get("trucs", [])),
+                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": AVIS,
+                                     "DOSARCHIEVEMENTS_CHEATS": ";".join(fitxa.get("trucs", []) if bloca_trucs else []),
                                      "DOSARCHIEVEMENTS_CHEAT_FILE": TRUC},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
