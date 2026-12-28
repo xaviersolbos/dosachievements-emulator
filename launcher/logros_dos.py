@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 10
+VERSIO = 11
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 MAX_RAM = 64 * 1024 * 1024
@@ -378,6 +378,7 @@ def valida_llanca(ll, nom):
     part, curt = r"[A-Za-z0-9_-][A-Za-z0-9_. -]*", r"[A-Za-z0-9_-]{1,8}"
     cds, ajustos = ll.get("cds", []), ll.get("ajustos", {})
     if not (es(ll["programa"], rf"{curt}\.(?i:exe|com|bat)")
+            and es(ll.get("so", "A.EXE"), rf"{curt}\.(?i:exe|com|bat)")
             and es(ll.get("subcarpeta", ""), rf"({curt}(/{curt})*)?")
             and es(ll.get("comprova", "A.EXE"), rf"({part}/)*{part}")
             and es(ll["sha256"], r"[0-9a-f]{64}")
@@ -407,6 +408,9 @@ def valida(fitxa, nom):
         if p is not None and (p["variable"] not in fitxa["variables"]
                               or not isinstance(p["valor"], int)):
             raise ErrorLogros(f"{nom}: les dades de «en partida» son incorrectes.")
+        if "portada" in fitxa and not (isinstance(fitxa["portada"], str)
+                                       and re.fullmatch(r"[0-9a-f]{64}", fitxa["portada"])):
+            raise ErrorLogros(f"{nom}: portada incorrecta.")
         trucs = fitxa.get("trucs", [])
         if not (isinstance(trucs, list) and len(trucs) <= 100
                 and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-z0-9 ]{2,38}", x)

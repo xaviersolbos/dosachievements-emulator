@@ -21,13 +21,31 @@ AVIS = os.path.join(CARPETA, "aviso.bin")  # per aqui l'emulador rep els avisos
 TRUC = os.path.join(CARPETA, "truco.bin")  # i per aqui diu que ha blocat un truc
 
 
+# El que pot triar el jugador: {opcio: {valor: (seccio, linia)}}. El primer valor es el de sempre
+OPCIONS = {
+    "pantalla": {"finestra": ("sdl", "fullscreen = off"), "completa": ("sdl", "fullscreen = on")},
+    "mida": {"mitjana": ("sdl", "window_size = medium"), "petita": ("sdl", "window_size = small"),
+             "gran": ("sdl", "window_size = large")},
+    "imatge": {"monitor": ("render", "shader = crt-auto"), "nitida": ("render", "shader = sharp"),
+               "suau": ("render", "shader = bilinear")},
+    "proporcio": {"original": ("render", "aspect = auto"), "estirada": ("render", "aspect = stretch")},
+}
+
+
+def opcions(d, joc):
+    """Les del joc; les que falten o no son valides, les de sempre."""
+    triades = d["opcions"].get(joc, {})
+    return {k: triades.get(k) if triades.get(k) in v else next(iter(v)) for k, v in OPCIONS.items()}
+
+
 def carrega():
     try:
         with open(FITXER, encoding="utf-8") as f:
             d = json.load(f)
-        return {"emulador": str(d.get("emulador", "")), "jocs": dict(d.get("jocs", {}))}
+        return {"emulador": str(d.get("emulador", "")), "jocs": dict(d.get("jocs", {})),
+                "opcions": {k: dict(v) for k, v in dict(d.get("opcions", {})).items()}}
     except (OSError, ValueError, AttributeError, TypeError):
-        return {"emulador": "", "jocs": {}}
+        return {"emulador": "", "jocs": {}, "opcions": {}}
 
 
 def emulador(d):
@@ -70,10 +88,13 @@ def versio_correcta(fitxa, carpeta):
     return empremta(cami) == ll["sha256"]
 
 
-def configuracio(fitxa, carpeta):
+def configuracio(fitxa, carpeta, triades, programa):
     ll, carpeta = fitxa["llanca"], os.path.abspath(carpeta)
     ajustos = {"dosbox": [f"memsize = {ll['memoria']}", "startup_verbosity = quiet"],
-               "sdl": ["fullscreen = false"]}
+               "sdl": [], "render": []}
+    for opcio, valor in triades.items():
+        seccio, linia = OPCIONS[opcio][valor]
+        ajustos[seccio].append(linia)
     if ll["cicles"] != "auto":
         ajustos["cpu"] = [f"cpu_cycles = {ll['cicles']}", f"cpu_cycles_protected = {ll['cicles']}"]
     for clau, valor in {"machine": "svga_s3", **ll.get("ajustos", {})}.items():
@@ -91,7 +112,7 @@ def configuracio(fitxa, carpeta):
         linies.insert(2, "imgmount d " + " ".join(f'"{c}"' for c in cds) + " -t cdrom")
     if ll.get("subcarpeta"):
         linies.append("cd " + ll["subcarpeta"].replace("/", "\\"))
-    linies += ["cls", ("call " if ll["programa"].lower().endswith(".bat") else "") + ll["programa"],
+    linies += ["cls", ("call " if programa.lower().endswith(".bat") else "") + programa,
                "exit"]
     return "\n".join([x for seccio, valors in ajustos.items() for x in (f"[{seccio}]", *valors)]
                      + ["[autoexec]", *linies, ""])
@@ -106,8 +127,16 @@ def hi_ha_truc():
         return False
 
 
-def obre(fitxa, carpeta, dosbox, bloca_trucs):
-    """Obre el joc i torna el proces de l'emulador."""
+def te_so(fitxa, carpeta):
+    """True si el joc porta un programa per configurar el so i hi es."""
+    ll = fitxa.get("llanca", {})
+    return "so" in ll and bool(troba(carpeta, "/".join(x for x in (ll.get("subcarpeta"), ll["so"]) if x)))
+
+
+def obre(fitxa, carpeta, dosbox, bloca_trucs, triades=None, so=False):
+    """Obre el joc, o el seu configurador de so, i torna el proces de l'emulador."""
+    triades = triades or opcions({"opcions": {}}, "")
+    programa = fitxa["llanca"]["so" if so else "programa"]
     for vell in (AVIS, AVIS + ".tmp", TRUC):
         if os.path.exists(vell):
             os.remove(vell)
@@ -120,7 +149,7 @@ def obre(fitxa, carpeta, dosbox, bloca_trucs):
         # DOSBox llegeix la configuracio en la codificacio de Windows
         with open(cami, "w", encoding="mbcs" if sys.platform == "win32" else "utf-8",
                   errors="strict") as f:
-            f.write(configuracio(fitxa, carpeta))
+            f.write(configuracio(fitxa, carpeta, triades, programa))
     except UnicodeEncodeError:
         raise ErrorLogros(t(
             "La ruta del joc té lletres que DOSBox no entén. Mou-lo a una carpeta senzilla, com C:\\Jocs.",

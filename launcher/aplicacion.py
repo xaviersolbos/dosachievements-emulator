@@ -26,6 +26,16 @@ ESTADOS = {"Esperant": "Pendiente", "En pausa": "En pausa", "Falta una adreça":
            "Fora de la partida": "Pendiente", "Començant la partida": "Pendiente"}
 
 
+OPCIONES = {
+    "pantalla": ("Pantalla", {"finestra": "En una ventana", "completa": "Completa"}),
+    "mida": ("Tamaño de la ventana", {"petita": "Pequeña", "mitjana": "Mediana", "gran": "Grande"}),
+    "imatge": ("Imagen", {"monitor": "Como un monitor de la época", "nitida": "Píxeles nítidos",
+                          "suau": "Suavizada"}),
+    "proporcio": ("Proporción", {"original": "La original del juego (recomendada)",
+                                 "estirada": "Estirada hasta llenar la pantalla"}),
+}
+
+
 def estado(texto):
     return ESTADOS.get(texto, texto)
 
@@ -109,6 +119,8 @@ class App(tk.Tk):
         self.b_jugar.pack(side="right")
         self.b_carpeta = self.boton(abajo, "Elegir carpeta", self.elige_carpeta)
         self.b_carpeta.pack(side="left")
+        self.b_opciones = self.boton(abajo, "Opciones", self.pide_opciones)
+        self.b_opciones.pack(side="left", padx=(8, 0))
         self.t_carpeta = self.etiqueta(abajo, "", 9, fg=CIAN, anchor="w", justify="left")
         self.t_carpeta.pack(side="left", padx=10, fill="x", expand=True)
 
@@ -210,6 +222,8 @@ class App(tk.Tk):
         listo = bool(j and "llanca" in j)
         for b in (self.b_jugar, self.b_carpeta):
             b.config(state="normal" if listo and not self.proceso else "disabled")
+        self.b_opciones.config(
+            state="normal" if listo and not self.proceso and self.carpeta() else "disabled")
         if not j:
             self.t_juego.config(text="Sin juegos")
             self.t_datos.config(text="Conéctate a internet para descargar la lista.")
@@ -263,8 +277,72 @@ class App(tk.Tk):
             self.pinta_juego()
         return bool(c)
 
+    def pide_opciones(self, primera=False):
+        """Pantalla, imagen y sonido del juego. Devuelve True si se guardan."""
+        guardadas = self.ajustes["opcions"]
+        # En un juego nuevo se proponen las del último que se configuró
+        ultimas = list(guardadas.values())[-1:] or [{}]
+        actuales = llancador.opcions(
+            {"opcions": {"": guardadas.get(self.juego["id"], ultimas[0])}}, "")
+        v = self.v_opciones = tk.Toplevel(self, bg=AZUL)
+        v.title("Opciones")
+        v.transient(self)
+        v.resizable(False, False)
+        m = tk.Frame(v, bg=AZUL)
+        m.pack(padx=24, pady=18)
+        self.etiqueta(m, self.juego["joc"], 14, True, fg=AMARILLO, anchor="w").pack(fill="x")
+        elegidas = self.elegidas = {}
+        for clave, (titulo, textos) in OPCIONES.items():
+            self.etiqueta(m, titulo, 11, fg=CIAN, anchor="w").pack(fill="x", pady=(12, 0))
+            elegidas[clave] = tk.StringVar(v, actuales[clave])
+            for valor, texto in textos.items():
+                tk.Radiobutton(m, text=texto, value=valor, variable=elegidas[clave],
+                               font=(LETRA, 11), bg=AZUL, fg=BLANCO, selectcolor=AZUL2,
+                               activebackground=AZUL, activeforeground=AMARILLO, anchor="w",
+                               highlightthickness=0, cursor="hand2").pack(fill="x", padx=(10, 0))
+        self.etiqueta(m, "Durante el juego, Alt + Intro cambia entre ventana y pantalla completa.",
+                      9, anchor="w").pack(fill="x", pady=(12, 0))
+        hecho = []
+
+        def guarda():
+            # Se borra antes para que quede la última y sirva de modelo al siguiente juego
+            guardadas.pop(self.juego["id"], None)
+            guardadas[self.juego["id"]] = {k: x.get() for k, x in elegidas.items()}
+            llancador.desa(self.ajustes)
+            hecho.append(True)
+            v.destroy()
+
+        def sonido():
+            guarda()
+            hecho.clear()  # primero se configura el sonido; el juego se abre después
+            self.configura_sonido()
+        b = tk.Frame(m, bg=AZUL)
+        b.pack(fill="x", pady=(14, 0))
+        if llancador.te_so(self.juego, self.carpeta()):
+            self.b_sonido = self.boton(b, "Configurar el sonido", sonido)
+            self.b_sonido.pack(side="left", padx=(0, 30))
+        self.b_guardar = self.boton(b, "Guardar y jugar" if primera else "Guardar", guarda, bg=AMARILLO)
+        self.b_guardar.pack(side="right")
+        v.geometry(f"+{self.winfo_rootx() + 60}+{self.winfo_rooty() + 20}")
+        v.grab_set()
+        self.wait_window(v)
+        return bool(hecho)
+
+    def configura_sonido(self):
+        """Abre el programa de configuración del propio juego, como se hacía en MS-DOS."""
+        # Los trucos siguen bloqueados: algunos configuradores también abren el juego
+        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, True,
+                                      llancador.opcions(self.ajustes, self.juego["id"]), so=True)
+        self.pinta_juego()
+        a = self.juego["llanca"].get("ajustos", {})
+        self.di("Elige la tarjeta, guarda y sal. Si dudas: Sound Blaster, puerto "
+                f"{a.get('sbbase', '220')}, IRQ {a.get('irq', '7')}, DMA {a.get('dma', '1')}.")
+        self.after(1000, self.vigila, False)
+
     def juega(self):
         if not os.path.isdir(self.carpeta()) and not self.elige_carpeta():
+            return
+        if self.juego["id"] not in self.ajustes["opcions"] and not self.pide_opciones(primera=True):
             return
         con_logros = llancador.versio_correcta(self.juego, self.carpeta())
         if not con_logros and not messagebox.askyesno(
@@ -273,9 +351,11 @@ class App(tk.Tk):
                 parent=self):
             return
         self.avisos = []
-        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, con_logros)
+        self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, con_logros,
+                                      llancador.opcions(self.ajustes, self.juego["id"]))
         self.b_jugar.config(state="disabled", text="JUGANDO")
         self.b_carpeta.config(state="disabled")
+        self.b_opciones.config(state="disabled")
         self.di("Abriendo el juego..." if con_logros else "Jugando sin logros.")
         self.after(1000, self.vigila, con_logros)
 
@@ -323,7 +403,7 @@ class App(tk.Tk):
             self.memoria.tanca()
         self.proceso = self.memoria = self.seguidor = None
         self.b_jugar.config(text="JUGAR")
-        self.di("Juego cerrado.")
+        self.di("Pulsa JUGAR cuando quieras.")
         self.pinta_juego()
 
     def cierra(self):
