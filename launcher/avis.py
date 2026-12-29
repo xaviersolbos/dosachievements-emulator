@@ -4,6 +4,7 @@ import struct
 
 from PIL import Image, ImageDraw, ImageFont
 
+import logros_dos as nucli
 from logros_dos import cami_imatge
 
 BLAU, BLANC, GROC, CIAN = (0, 0, 170), (255, 255, 255), (255, 255, 85), (85, 255, 255)
@@ -78,16 +79,20 @@ def targeta(logro, linies, escala):
     return im
 
 
-AVIS_TRUC = {"truc": True, "titol": "Truco bloqueado",
-             "descripcio": "Con los logros activados no se pueden usar"}
+AVIS_TRUC = {"truc": True}
 
 
 def targetes(logro):
     """La mateixa targeta a dues mides: la gran es per a pantalles de molta resolucio."""
-    linies = [("DosArchievements" if logro.get("truc")
-               else f"Logro desbloqueado · {logro['punts']} puntos", "normal", 11, CIAN),
-              (logro["titol"], "negreta", 14, GROC),
-              (logro["descripcio"], "normal", 11, BLANC)]
+    en = nucli.IDIOMA == "en"
+    if logro.get("truc"):
+        textos = (("DosAchievements", "Cheat blocked", "Not available while achievements are on") if en else
+                  ("DosAchievements", "Truco bloqueado", "Con los logros activados no se pueden usar"))
+    else:
+        punts = f"{logro['punts']} " + ("point" if en else "punto") + ("" if logro["punts"] == 1 else "s")
+        textos = (("Achievement unlocked" if en else "Logro desbloqueado") + " · " + punts,
+                  logro["titol"], logro["descripcio"])
+    linies = [(textos[0], "normal", 11, CIAN), (textos[1], "negreta", 14, GROC), (textos[2], "normal", 11, BLANC)]
     return [targeta(logro, linies, escala) for escala in (2, 1)]
 
 

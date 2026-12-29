@@ -43,9 +43,10 @@ def carrega():
         with open(FITXER, encoding="utf-8") as f:
             d = json.load(f)
         return {"emulador": str(d.get("emulador", "")), "jocs": dict(d.get("jocs", {})),
-                "opcions": {k: dict(v) for k, v in dict(d.get("opcions", {})).items()}}
+                "opcions": {k: dict(v) for k, v in dict(d.get("opcions", {})).items()},
+                "idioma": str(d.get("idioma", ""))}
     except (OSError, ValueError, AttributeError, TypeError):
-        return {"emulador": "", "jocs": {}, "opcions": {}}
+        return {"emulador": "", "jocs": {}, "opcions": {}, "idioma": ""}
 
 
 def emulador(d):
@@ -84,7 +85,8 @@ def versio_correcta(fitxa, carpeta):
     if not programa or not cami:
         raise ErrorLogros(t(
             f"En aquesta carpeta no hi ha {ll['programa']}. Tria la carpeta on hi ha el joc instal·lat.",
-            f"En esta carpeta no está {ll['programa']}. Elige la carpeta donde está instalado el juego."))
+            f"En esta carpeta no está {ll['programa']}. Elige la carpeta donde está instalado el juego.",
+            f"{ll['programa']} isn't in this folder. Choose the folder where the game is installed."))
     return empremta(cami) == ll["sha256"]
 
 
@@ -142,7 +144,8 @@ def obre(fitxa, carpeta, dosbox, bloca_trucs, triades=None, so=False):
             os.remove(vell)
     if not os.path.isfile(dosbox):
         raise ErrorLogros(t("No trobo DOSBox. Torna a indicar on es.",
-                            "No se encuentra el emulador. Vuelve a descomprimir el programa entero."))
+                            "No se encuentra el emulador. Vuelve a descomprimir el programa entero.",
+                            "The emulator is missing. Extract the whole program again."))
     os.makedirs(TEMP, exist_ok=True)
     cami = os.path.join(TEMP, f"{fitxa['id']}.conf")
     try:
@@ -153,13 +156,15 @@ def obre(fitxa, carpeta, dosbox, bloca_trucs, triades=None, so=False):
     except UnicodeEncodeError:
         raise ErrorLogros(t(
             "La ruta del joc té lletres que DOSBox no entén. Mou-lo a una carpeta senzilla, com C:\\Jocs.",
-            "La ruta del juego tiene letras que DOSBox no entiende. Muévelo a una carpeta como C:\\Juegos."))
+            "La ruta del juego tiene letras que DOSBox no entiende. Muévelo a una carpeta como C:\\Juegos.",
+            "The game's path has letters that DOSBox can't read. Move it to a folder such as C:\\Games."))
     try:
         return subprocess.Popen([dosbox, "--noprimaryconf", "--conf", cami], cwd=TEMP,
-                                env={**os.environ, "DOSARCHIEVEMENTS_NOTIFY": AVIS,
-                                     "DOSARCHIEVEMENTS_CHEATS": ";".join(fitxa.get("trucs", []) if bloca_trucs else []),
-                                     "DOSARCHIEVEMENTS_CHEAT_FILE": TRUC},
+                                env={**os.environ, "DOSACHIEVEMENTS_NOTIFY": AVIS,
+                                     "DOSACHIEVEMENTS_CHEATS": ";".join(fitxa.get("trucs", []) if bloca_trucs else []),
+                                     "DOSACHIEVEMENTS_CHEAT_FILE": TRUC},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
     except OSError as e:
-        raise ErrorLogros(t(f"No s'ha pogut obrir DOSBox: {e}", f"No se ha podido abrir el emulador: {e}"))
+        raise ErrorLogros(t(f"No s'ha pogut obrir DOSBox: {e}", f"No se ha podido abrir el emulador: {e}",
+                            f"Couldn't open the emulator: {e}"))

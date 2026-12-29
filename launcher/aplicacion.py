@@ -1,5 +1,7 @@
-"""DosArchievements, la aplicación de los jugadores: cuenta, juegos y botón Jugar."""
+"""DosAchievements, la aplicación de los jugadores: cuenta, juegos y botón Jugar."""
+import ctypes
 import os
+import re
 import sys
 import threading
 import tkinter as tk
@@ -13,42 +15,58 @@ import llancador
 import logros_dos as nucli
 from logros_dos import (CARPETA_JOCS, FITXER_COMPTE, FITXER_PROGRES, ErrorClau,
                         ErrorLogros, Joc, Seguidor, afegeix, baixa_logros, carrega_compte,
-                        carrega_fitxa, carrega_progres, crida, desa_json, pendents, servidor, treu)
+                        carrega_fitxa, carrega_progres, crida, desa_json, localitza, pendents, servidor,
+                        treu)
 from tiempo import Tiempo, ventana_activa
 
-nucli.IDIOMA = "es"
+
+def idioma_windows():
+    """Español si Windows está en español, catalán, gallego o euskera; si no, inglés."""
+    if sys.platform == "win32":
+        return "es" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF in (0x0A, 0x03, 0x56, 0x2D) else "en"
+    return "es" if os.environ.get("LANG", "")[:2] in ("es", "ca", "gl", "eu") else "en"
+
+
+def _(es, en):
+    return en if nucli.IDIOMA == "en" else es
+
 
 AZUL, AZUL2, GRIS, NEGRO = "#0000aa", "#000066", "#aaaaaa", "#000000"
 BLANCO, AMARILLO, CIAN, ROJO = "#ffffff", "#ffff55", "#55ffff", "#aa0000"
 LETRA = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
 
-ESTADOS = {"Esperant": "Pendiente", "En pausa": "En pausa", "Falta una adreça": "No disponible",
-           "Ja ho tenies: baixa i torna-hi": "Ya lo tenías: baja y vuelve a llegar",
-           "Fora de la partida": "Pendiente", "Començant la partida": "Pendiente"}
-
-
-OPCIONES = {
-    "pantalla": ("Pantalla", {"finestra": "En una ventana", "completa": "Completa"}),
-    "mida": ("Tamaño de la ventana", {"petita": "Pequeña", "mitjana": "Mediana", "gran": "Grande"}),
-    "imatge": ("Imagen", {"monitor": "Como un monitor de la época", "nitida": "Píxeles nítidos",
-                          "suau": "Suavizada"}),
-    "proporcio": ("Proporción", {"original": "La original del juego (recomendada)",
-                                 "estirada": "Estirada hasta llenar la pantalla"}),
-}
 
 
 def estado(texto):
-    return ESTADOS.get(texto, texto)
+    return {"En pausa": _("En pausa", "Paused"), "Falta una adreça": _("No disponible", "Not available"),
+            "Ja ho tenies: baixa i torna-hi": _("Ya lo tenías: baja y vuelve a llegar",
+                                                "Already met: drop below it and reach it again"),
+            }.get(texto, texto.replace(" de ", _(" de ", " of ")) if re.match(r"\d", texto) else _("Pendiente", "Locked"))
+
+
+def opciones():
+    return {
+        "pantalla": (_("Pantalla", "Display"), {
+            "finestra": _("En una ventana", "Window"), "completa": _("Completa", "Full screen")}),
+        "mida": (_("Tamaño de la ventana", "Window size"), {
+            "petita": _("Pequeña", "Small"), "mitjana": _("Mediana", "Medium"), "gran": _("Grande", "Large")}),
+        "imatge": (_("Imagen", "Picture"), {
+            "monitor": _("Como un monitor de la época", "Like a monitor of the time"),
+            "nitida": _("Píxeles nítidos", "Sharp pixels"), "suau": _("Suavizada", "Smooth")}),
+        "proporcio": (_("Proporción", "Aspect ratio"), {
+            "original": _("La original del juego (recomendada)", "The game's original (recommended)"),
+            "estirada": _("Estirada hasta llenar la pantalla", "Stretched to fill the screen")}),
+    }
 
 
 def miles(n):
-    return f"{n:,}".replace(",", ".")
+    return f"{n:,}".replace(",", _(".", ","))
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("DosArchievements")
+        self.title("DosAchievements")
         self.geometry("940x640")
         self.minsize(760, 520)
         self.configure(bg=AZUL)
@@ -56,6 +74,8 @@ class App(tk.Tk):
         self.progreso = carrega_progres()
         self.cuenta = carrega_compte()
         self.ajustes = llancador.carrega()
+        self.reinicia = False
+        nucli.IDIOMA = self.ajustes["idioma"] if self.ajustes["idioma"] in ("es", "en") else idioma_windows()
         self.tiempo = Tiempo()
         self.juegos, self.juego = [], None
         self.proceso = self.memoria = self.seguidor = None
@@ -85,7 +105,7 @@ class App(tk.Tk):
             try:
                 accion()
             except ErrorLogros as e:
-                messagebox.showwarning("DosArchievements", str(e), parent=self)
+                messagebox.showwarning("DosAchievements", str(e), parent=self)
         return tk.Button(padre, text=texto, command=seguro, font=(LETRA, tam), bg=bg, fg=NEGRO,
                          activebackground=AMARILLO, activeforeground=NEGRO, relief="flat",
                          disabledforeground="#666666", cursor="hand2", padx=12, pady=3, **k)
@@ -93,19 +113,29 @@ class App(tk.Tk):
     def cabecera(self):
         c = tk.Frame(self, bg=GRIS)
         c.pack(fill="x")
-        self.etiqueta(c, "DosArchievements", 13, True, fg=NEGRO, bg=GRIS).pack(
+        self.etiqueta(c, "DosAchievements", 13, True, fg=NEGRO, bg=GRIS).pack(
             side="left", padx=14, pady=6)
         self.b_cuenta = self.boton(c, "", self.boton_cuenta, bg=NEGRO)
         self.b_cuenta.config(fg=AMARILLO)
         self.b_cuenta.pack(side="right", padx=8, pady=5)
+        self.b_idioma = self.boton(c, _("EN", "ES"), self.cambia_idioma)
+        self.b_idioma.pack(side="right", padx=(0, 8), pady=5)
         self.t_cuenta = self.etiqueta(c, "", fg=NEGRO, bg=GRIS)
         self.t_cuenta.pack(side="right", padx=6)
+
+    def cambia_idioma(self):
+        if self.proceso:
+            raise ErrorLogros(_("Cierra el juego antes de cambiar el idioma.", "Close the game before changing the language."))
+        self.ajustes["idioma"] = _("en", "es")
+        llancador.desa(self.ajustes)
+        self.reinicia = True  # se vuelve a abrir la ventana con los textos nuevos
+        self.destroy()
 
     def cuerpo(self):
         self.marco = m = tk.Frame(self, bg=AZUL)
         izq = tk.Frame(m, bg=AZUL)
         izq.pack(side="left", fill="y", padx=(0, 16))
-        self.etiqueta(izq, "Juegos", 12, fg=AMARILLO).pack(anchor="w", pady=(0, 4))
+        self.etiqueta(izq, _("Juegos", "Games"), 12, fg=AMARILLO).pack(anchor="w", pady=(0, 4))
         self.lista = tk.Listbox(izq, width=34, font=(LETRA, 11), bg=AZUL2, fg=CIAN,
                                 selectbackground=GRIS, selectforeground=NEGRO, relief="flat",
                                 highlightthickness=1, highlightbackground=BLANCO,
@@ -117,11 +147,11 @@ class App(tk.Tk):
         der.pack(side="left", fill="both", expand=True)
         abajo = tk.Frame(der, bg=AZUL)
         abajo.pack(side="bottom", fill="x", pady=(12, 0))
-        self.b_jugar = self.boton(abajo, "JUGAR", self.juega, 15, bg=AMARILLO)
+        self.b_jugar = self.boton(abajo, _("JUGAR", "PLAY"), self.juega, 15, bg=AMARILLO)
         self.b_jugar.pack(side="right")
-        self.b_carpeta = self.boton(abajo, "Elegir carpeta", self.elige_carpeta)
+        self.b_carpeta = self.boton(abajo, _("Elegir carpeta", "Choose folder"), self.elige_carpeta)
         self.b_carpeta.pack(side="left")
-        self.b_opciones = self.boton(abajo, "Opciones", self.pide_opciones)
+        self.b_opciones = self.boton(abajo, _("Opciones", "Options"), self.pide_opciones)
         self.b_opciones.pack(side="left", padx=(8, 0))
         self.t_carpeta = self.etiqueta(abajo, "", 9, fg=CIAN, anchor="w", justify="left")
         self.t_carpeta.pack(side="left", padx=10, fill="x", expand=True)
@@ -180,7 +210,7 @@ class App(tk.Tk):
         for nombre in sorted(os.listdir(CARPETA_JOCS)):
             if nombre.endswith(".json"):
                 try:
-                    self.juegos.append(carrega_fitxa(os.path.join(CARPETA_JOCS, nombre)))
+                    self.juegos.append(localitza(carrega_fitxa(os.path.join(CARPETA_JOCS, nombre))))
                 except ErrorLogros as e:
                     self.di(str(e))
         self.juegos.sort(key=lambda j: j["joc"].lower())
@@ -199,8 +229,8 @@ class App(tk.Tk):
             self.carga_juegos()
         elif not self.proceso:
             self.pinta_juego()  # pueden haber llegado imágenes
-        self.di("Hay una versión nueva del programa en la web." if nueva
-                else "Todo listo." if self.juegos else "Todavía no hay juegos.")
+        self.di(_("Hay una versión nueva del programa en la web.", "There is a new version of the program on the website.") if nueva
+                else _("Todo listo.", "Ready.") if self.juegos else _("Todavía no hay juegos.", "No games yet."))
 
     def elige(self, _):
         sel = self.lista.curselection()
@@ -227,20 +257,21 @@ class App(tk.Tk):
         self.b_opciones.config(
             state="normal" if listo and not self.proceso and self.carpeta() else "disabled")
         if not j:
-            self.t_juego.config(text="Sin juegos")
-            self.t_datos.config(text="Conéctate a internet para descargar la lista.")
+            self.t_juego.config(text=_("Sin juegos", "No games"))
+            self.t_datos.config(text=_("Conéctate a internet para descargar la lista.", "Connect to the internet to download the list."))
             self.t_carpeta.config(text="")
             return
         hechos = self.progreso.get(j["id"], [])
         ganados = [x for x in j["logros"] if x["id"] in hechos]
         self.t_juego.config(text=j["joc"])
         self.t_datos.config(text=(
-            f"{len(ganados)} de {len(j['logros'])} logros, "
-            f"{miles(sum(x['punts'] for x in ganados))} puntos\nVersión: {j.get('versio', '')}"))
+            f"{len(ganados)} {_('de', 'of')} {len(j['logros'])} {_('logros', 'achievements')}, "
+            f"{miles(sum(x['punts'] for x in ganados))} {_('puntos', 'points')}\n"
+            f"{_('Versión', 'Version')}: {j.get('versio', '')}"))
         c = self.carpeta()
-        self.t_carpeta.config(text=c if c else "Elige la carpeta donde tienes el juego."
-                              if listo else "Este juego todavía no se puede abrir desde aquí.")
-        self.b_carpeta.config(text="Cambiar carpeta" if c else "Elegir carpeta")
+        self.t_carpeta.config(text=c if c else _("Elige la carpeta donde tienes el juego.", "Choose the folder where you have the game.")
+                              if listo else _("Este juego todavía no se puede abrir desde aquí.", "This game can't be opened from here yet."))
+        self.b_carpeta.config(text=_("Cambiar carpeta", "Change folder") if c else _("Elegir carpeta", "Choose folder"))
         self.fotos = {}
         for x in j["logros"]:
             hecho = x["id"] in hechos
@@ -255,13 +286,13 @@ class App(tk.Tk):
             t.pack(side="left", fill="x", expand=True)
             alto = tk.Frame(t, bg=AZUL2)
             alto.pack(fill="x")
-            self.etiqueta(alto, f"{x['punts']} puntos", 10, bg=AZUL2).pack(side="right")
+            self.etiqueta(alto, f"{x['punts']} {_('puntos', 'points')}", 10, bg=AZUL2).pack(side="right")
             self.etiqueta(alto, x["titol"], 12, True, bg=AZUL2, anchor="w",
                           fg=AMARILLO if hecho else BLANCO).pack(side="left")
             d = self.etiqueta(t, x["descripcio"], 10, bg=AZUL2, anchor="w", justify="left")
             d.pack(fill="x")
             d.bind("<Configure>", lambda e, d=d: d.config(wraplength=e.width - 6))
-            s = self.etiqueta(t, "Desbloqueado" if hecho else "Pendiente", 9, bg=AZUL2,
+            s = self.etiqueta(t, _("Desbloqueado", "Unlocked") if hecho else _("Pendiente", "Locked"), 9, bg=AZUL2,
                               fg=AMARILLO if hecho else CIAN, anchor="w")
             s.pack(fill="x")
             if not hecho:
@@ -270,8 +301,9 @@ class App(tk.Tk):
     # ------------------------------------------------------------- jugar
     def elige_carpeta(self):
         c = filedialog.askdirectory(
-            parent=self, title=f"Elige la carpeta de {self.juego['joc']} "
-                               f"(donde está {self.juego['llanca']['programa']})")
+            parent=self, title=_(
+                f"Elige la carpeta de {self.juego['joc']} (donde está {self.juego['llanca']['programa']})",
+                f"Choose the {self.juego['joc']} folder (where {self.juego['llanca']['programa']} is)"))
         if c:
             llancador.versio_correcta(self.juego, c)  # da un error si no está el juego
             self.ajustes["jocs"][self.juego["id"]] = c
@@ -287,14 +319,14 @@ class App(tk.Tk):
         actuales = llancador.opcions(
             {"opcions": {"": guardadas.get(self.juego["id"], ultimas[0])}}, "")
         v = self.v_opciones = tk.Toplevel(self, bg=AZUL)
-        v.title("Opciones")
+        v.title(_("Opciones", "Options"))
         v.transient(self)
         v.resizable(False, False)
         m = tk.Frame(v, bg=AZUL)
         m.pack(padx=24, pady=18)
         self.etiqueta(m, self.juego["joc"], 14, True, fg=AMARILLO, anchor="w").pack(fill="x")
         elegidas = self.elegidas = {}
-        for clave, (titulo, textos) in OPCIONES.items():
+        for clave, (titulo, textos) in opciones().items():
             self.etiqueta(m, titulo, 11, fg=CIAN, anchor="w").pack(fill="x", pady=(12, 0))
             elegidas[clave] = tk.StringVar(v, actuales[clave])
             for valor, texto in textos.items():
@@ -302,7 +334,7 @@ class App(tk.Tk):
                                font=(LETRA, 11), bg=AZUL, fg=BLANCO, selectcolor=AZUL2,
                                activebackground=AZUL, activeforeground=AMARILLO, anchor="w",
                                highlightthickness=0, cursor="hand2").pack(fill="x", padx=(10, 0))
-        self.etiqueta(m, "Durante el juego, Alt + Intro cambia entre ventana y pantalla completa.",
+        self.etiqueta(m, _("Durante el juego, Alt + Intro cambia entre ventana y pantalla completa.", "While playing, Alt + Enter switches between window and full screen."),
                       9, anchor="w").pack(fill="x", pady=(12, 0))
         hecho = []
 
@@ -321,9 +353,9 @@ class App(tk.Tk):
         b = tk.Frame(m, bg=AZUL)
         b.pack(fill="x", pady=(14, 0))
         if llancador.te_so(self.juego, self.carpeta()):
-            self.b_sonido = self.boton(b, "Configurar el sonido", sonido)
+            self.b_sonido = self.boton(b, _("Configurar el sonido", "Set up sound"), sonido)
             self.b_sonido.pack(side="left", padx=(0, 30))
-        self.b_guardar = self.boton(b, "Guardar y jugar" if primera else "Guardar", guarda, bg=AMARILLO)
+        self.b_guardar = self.boton(b, _("Guardar y jugar", "Save and play") if primera else _("Guardar", "Save"), guarda, bg=AMARILLO)
         self.b_guardar.pack(side="right")
         v.geometry(f"+{self.winfo_rootx() + 60}+{self.winfo_rooty() + 20}")
         v.grab_set()
@@ -337,8 +369,9 @@ class App(tk.Tk):
                                       llancador.opcions(self.ajustes, self.juego["id"]), so=True)
         self.pinta_juego()
         a = self.juego["llanca"].get("ajustos", {})
-        self.di("Elige la tarjeta, guarda y sal. Si dudas: Sound Blaster, puerto "
-                f"{a.get('sbbase', '220')}, IRQ {a.get('irq', '7')}, DMA {a.get('dma', '1')}.")
+        self.di(_("Elige la tarjeta, guarda y sal. Si dudas: Sound Blaster, puerto ",
+                  "Choose your card, save and exit. If unsure: Sound Blaster, port ")
+                + f"{a.get('sbbase', '220')}, IRQ {a.get('irq', '7')}, DMA {a.get('dma', '1')}.")
         self.after(1000, self.vigila, False)
 
     def juega(self):
@@ -348,17 +381,20 @@ class App(tk.Tk):
             return
         con_logros = llancador.versio_correcta(self.juego, self.carpeta())
         if not con_logros and not messagebox.askyesno(
-                "DosArchievements", "Tu versión del juego no es la que usan estos logros:\n\n"
-                f"{self.juego.get('versio', '')}\n\nPuedes jugar, pero sin logros. ¿Quieres jugar?",
+                "DosAchievements", _("Tu versión del juego no es la que usan estos logros:",
+                                     "Your version of the game isn't the one these achievements use:")
+                + f"\n\n{self.juego.get('versio', '')}\n\n"
+                + _("Puedes jugar, pero sin logros. ¿Quieres jugar?",
+                    "You can play, but without achievements. Do you want to play?"),
                 parent=self):
             return
         self.avisos = []
         self.proceso = llancador.obre(self.juego, self.carpeta(), llancador.EMULADOR, con_logros,
                                       llancador.opcions(self.ajustes, self.juego["id"]))
-        self.b_jugar.config(state="disabled", text="JUGANDO")
+        self.b_jugar.config(state="disabled", text=_("JUGANDO", "PLAYING"))
         self.b_carpeta.config(state="disabled")
         self.b_opciones.config(state="disabled")
-        self.di("Abriendo el juego..." if con_logros else "Jugando sin logros.")
+        self.di(_("Abriendo el juego...", "Opening the game...") if con_logros else _("Jugando sin logros.", "Playing without achievements."))
         self.after(1000, self.vigila, con_logros)
 
     def vigila(self, con_logros):
@@ -373,7 +409,7 @@ class App(tk.Tk):
                     self.memoria = Joc(self.proceso.pid, "emulador")
                     self.seguidor = Seguidor(self.juego, self.progreso.get(self.juego["id"], []))
                     self.tiempo.empieza(self.juego["id"])
-                    self.di("Los logros están activados.")
+                    self.di(_("Los logros están activados.", "Achievements are on."))
                 except ErrorLogros:
                     espera = 1000  # el emulador todavía está arrancando
             elif self.memoria:
@@ -407,22 +443,23 @@ class App(tk.Tk):
         self.proceso = self.memoria = self.seguidor = None
         self.tiempo.termina()
         self.sincroniza()
-        self.b_jugar.config(text="JUGAR")
-        self.di("Pulsa JUGAR cuando quieras.")
+        self.b_jugar.config(text=_("JUGAR", "PLAY"))
+        self.di(_("Pulsa JUGAR cuando quieras.", "Click PLAY whenever you like."))
         self.pinta_juego()
 
     def cierra(self):
         if self.proceso and not messagebox.askyesno(
-                "DosArchievements", "Si cierras esta ventana, el juego seguirá abierto pero sin "
-                "logros. ¿Quieres cerrarla?", parent=self):
+                "DosAchievements", _("Si cierras esta ventana, el juego seguirá abierto pero sin logros. ¿Quieres cerrarla?",
+                                     "If you close this window, the game stays open but without achievements. Close it?"),
+                parent=self):
             return
         self.tiempo.guarda()
         self.destroy()
 
     # ------------------------------------------------------------ cuenta
     def pinta_cuenta(self):
-        self.t_cuenta.config(text=self.cuenta["nombre"] if self.cuenta else "Sin cuenta")
-        self.b_cuenta.config(text="Salir" if self.cuenta else "Entrar")
+        self.t_cuenta.config(text=self.cuenta["nombre"] if self.cuenta else _("Sin cuenta", "No account"))
+        self.b_cuenta.config(text=_("Salir", "Sign out") if self.cuenta else _("Entrar", "Sign in"))
 
     def boton_cuenta(self):
         if self.cuenta:
@@ -432,21 +469,21 @@ class App(tk.Tk):
 
     def entra(self):
         v = self.v_entrar = tk.Toplevel(self, bg=AZUL)
-        v.title("Entrar en tu cuenta")
+        v.title(_("Entrar en tu cuenta", "Sign in to your account"))
         v.transient(self)
         v.resizable(False, False)
         m = tk.Frame(v, bg=AZUL)
         m.pack(padx=24, pady=20)
-        for texto in ("1. Abre la web, entra en tu cuenta y pulsa «Pedir un código».",
-                      "2. Escríbelo aquí."):
+        for texto in (_("1. Abre la web, entra en tu cuenta y pulsa «Pedir un código».", "1. Open the website, sign in and click \"Get a code\"."),
+                      _("2. Escríbelo aquí.", "2. Type it here.")):
             self.etiqueta(m, texto, anchor="w").pack(fill="x", pady=2)
-        self.boton(m, "Abrir la web", self.abre_web).pack(anchor="w", pady=(6, 12))
+        self.boton(m, _("Abrir la web", "Open the website"), self.abre_web).pack(anchor="w", pady=(6, 12))
         f = tk.Frame(m, bg=AZUL)
         f.pack(fill="x")
         self.codigo = tk.Entry(f, font=(LETRA, 18), width=11, bg=NEGRO, fg=AMARILLO,
                                insertbackground=AMARILLO, relief="flat")
         self.codigo.pack(side="left", ipady=3)
-        self.b_codigo = self.boton(f, "Entrar", self.vincula, bg=AMARILLO)
+        self.b_codigo = self.boton(f, _("Entrar", "Sign in"), self.vincula, bg=AMARILLO)
         self.b_codigo.pack(side="left", padx=12)
         self.t_codigo = self.etiqueta(m, "", 10, fg=AMARILLO, anchor="w", justify="left", wraplength=460)
         self.t_codigo.pack(fill="x", pady=(10, 0))
@@ -462,7 +499,7 @@ class App(tk.Tk):
         if not codigo or self.enviando:
             return
         self.b_codigo.config(state="disabled")
-        self.t_codigo.config(text="Conectando...")
+        self.t_codigo.config(text=_("Conectando...", "Connecting..."))
 
         def bien(r):
             self.cuenta = {"llave": r["llave"], "nombre": r["nombre"], "enviats": []}
@@ -470,7 +507,7 @@ class App(tk.Tk):
             if self.v_entrar.winfo_exists():
                 self.v_entrar.destroy()
             self.pinta_cuenta()
-            self.di(f"Hola, {r['nombre']}.")
+            self.di(_("Hola", "Hello") + f", {r['nombre']}.")
             self.sincroniza(True)
 
         def mal(e):
@@ -492,17 +529,18 @@ class App(tk.Tk):
 
     def sale(self):
         if self.proceso:
-            raise ErrorLogros("Cierra el juego antes de salir de la cuenta.")
+            raise ErrorLogros(_("Cierra el juego antes de salir de la cuenta.", "Close the game before signing out."))
         if self.enviando or not messagebox.askyesno(
-                "DosArchievements", "¿Quieres salir de tu cuenta en este ordenador?\n\n"
-                "Tus logros seguirán en la web.", parent=self):
+                "DosAchievements", _("¿Quieres salir de tu cuenta en este ordenador?\n\nTus logros seguirán en la web.",
+                                     "Sign out on this computer?\n\nYour achievements will stay on the website."),
+                parent=self):
             return
         self.enviando = True
 
         def fin(e=None):
             self.enviando = False
             if e is None or isinstance(e, ErrorClau):
-                self.olvida("Has salido de tu cuenta.")
+                self.olvida(_("Has salido de tu cuenta.", "You have signed out."))
             else:
                 self.di(str(e))
         self.segundo_plano(lambda: crida("desvincular", {"llave": self.cuenta["llave"]}),
@@ -534,9 +572,9 @@ class App(tk.Tk):
         def mal(e):
             self.enviando = False
             if not isinstance(e, ErrorClau):
-                self.di(f"{e} Se volverá a intentar.")
+                self.di(f"{e} " + _("Se volverá a intentar.", "It will try again."))
             elif not self.proceso:
-                self.olvida("La web ha desconectado este ordenador. Vuelve a entrar.")
+                self.olvida(_("La web ha desconectado este ordenador. Vuelve a entrar.", "The website has disconnected this computer. Sign in again."))
         self.segundo_plano(lambda: crida("enviar", {"llave": self.cuenta["llave"],
                                                     "logros": nuevos[:1000], "partidas": partidas}), bien, mal)
 
@@ -547,4 +585,8 @@ class App(tk.Tk):
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    while True:
+        app = App()
+        app.mainloop()
+        if not app.reinicia:
+            break

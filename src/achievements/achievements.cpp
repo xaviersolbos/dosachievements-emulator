@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText:  2026-2026 The DosArchievements project
+// SPDX-FileCopyrightText:  2026-2026 The DosAchievements project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "achievements.h"
@@ -174,15 +174,15 @@ bool ACHIEVEMENTS_IsKeyBlocked(const KBD_KEYS pressed_key)
 
 void ACHIEVEMENTS_Init()
 {
-	const auto file = getenv("DOSARCHIEVEMENTS_NOTIFY");
+	const auto file = getenv("DOSACHIEVEMENTS_NOTIFY");
 	if (!file) {
 		return;
 	}
 	state.file = file;
 	TIMER_AddTickHandler(handle_tick);
 
-	const auto cheats     = getenv("DOSARCHIEVEMENTS_CHEATS");
-	const auto cheat_file = getenv("DOSARCHIEVEMENTS_CHEAT_FILE");
+	const auto cheats     = getenv("DOSACHIEVEMENTS_CHEATS");
+	const auto cheat_file = getenv("DOSACHIEVEMENTS_CHEAT_FILE");
 	if (cheats && cheat_file) {
 		state.cheats     = split_with_empties(cheats, ';');
 		state.cheat_file = cheat_file;

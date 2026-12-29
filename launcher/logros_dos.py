@@ -27,7 +27,7 @@ FITXER_COMPTE = os.path.join(CARPETA, "compte.json")  # privat: conte la clau
 FITXER_SERVIDOR = os.path.join(CARPETA, "servidor.txt")
 
 # Cal pujar-la quan canvia el programa, perque els jugadors en rebin l'avis
-VERSIO = 13
+VERSIO = 14
 
 TIPUS = {"u8": "<B", "u16": "<H", "u32": "<I"}
 # Els mateixos, pero amb una adreca virtual: alguns jocs mouen les seves pagines de memoria
@@ -36,11 +36,19 @@ MAX_RAM = 64 * 1024 * 1024
 MB = 1024 * 1024
 
 
-IDIOMA = "ca"  # l'aplicacio dels jugadors el canvia a "es"
+IDIOMA = "ca"  # el creador es en catala; l'aplicacio dels jugadors el canvia a "es" o "en"
 
 
-def t(ca, es):
-    return es if IDIOMA == "es" else ca
+def t(ca, es, en):
+    return {"es": es, "en": en}.get(IDIOMA, ca)
+
+
+def localitza(fitxa):
+    """La fitxa amb els textos en angles, si l'idioma es aquest i n'hi ha."""
+    if IDIOMA != "en":
+        return fitxa
+    return {**fitxa, **fitxa.get("en", {}),
+            "logros": [{**l, **l.get("en", {})} for l in fitxa["logros"]]}
 
 
 class ErrorLogros(Exception):
@@ -417,6 +425,12 @@ def valida_llanca(ll, nom):
         raise ErrorLogros(f"{nom}: les dades per obrir el joc son incorrectes.")
 
 
+def textos_be(d, camps):
+    """Els textos en angles nomes poden canviar aquests camps."""
+    en = d.get("en", {})
+    return isinstance(en, dict) and all(k in camps and isinstance(v, str) and v for k, v in en.items())
+
+
 def valida(fitxa, nom):
     """Comprova una fitxa abans de fer-la servir; pot venir de la web."""
     try:
@@ -439,9 +453,15 @@ def valida(fitxa, nom):
         if p is not None and (p["variable"] not in fitxa["variables"]
                               or not isinstance(p["valor"], int)):
             raise ErrorLogros(f"{nom}: les dades de «en partida» son incorrectes.")
+        if not textos_be(fitxa, ("joc",)):
+            raise ErrorLogros(f"{nom}: el nom en angles es incorrecte.")
         if "portada" in fitxa and not (isinstance(fitxa["portada"], str)
                                        and re.fullmatch(r"[0-9a-f]{64}", fitxa["portada"])):
             raise ErrorLogros(f"{nom}: portada incorrecta.")
+        # Imatges de perfil: {id del logro, o "*" per a tots els del joc: imatge}
+        if not all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x)
+                   for x in fitxa.get("avatars", {}).values()):
+            raise ErrorLogros(f"{nom}: imatge de perfil incorrecta.")
         trucs = fitxa.get("trucs", [])
         if not (isinstance(trucs, list) and len(trucs) <= 100
                 and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-z0-9 ]{2,38}", x)
@@ -453,6 +473,8 @@ def valida(fitxa, nom):
         for l in fitxa["logros"]:
             if not all(isinstance(l[c], str) for c in ("id", "titol", "descripcio")):
                 raise ErrorLogros(f"{nom}: hi ha un logro amb textos incorrectes.")
+            if not textos_be(l, ("titol", "descripcio")):
+                raise ErrorLogros(f"{nom}: hi ha un logro amb textos en angles incorrectes.")
             if "imatge" in l and not (isinstance(l["imatge"], str)
                                       and re.fullmatch(r"[0-9a-f]{64}", l["imatge"])):
                 raise ErrorLogros(f"{nom}: imatge incorrecta a '{l['titol']}'.")
@@ -532,7 +554,8 @@ class Redireccio(urllib.request.HTTPRedirectHandler):
         a, b = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(nova)
         if domini(a) != domini(b) or (a.scheme == "https" and b.scheme != "https"):
             raise ErrorLogros(t(f"La web redirigeix a {b.scheme}://{b.netloc}. Revisa servidor.txt.",
-                                f"La web redirige a {b.scheme}://{b.netloc}. Revisa servidor.txt."))
+                                f"La web redirige a {b.scheme}://{b.netloc}. Revisa servidor.txt.",
+                                f"The website redirects to {b.scheme}://{b.netloc}. Check servidor.txt."))
         return urllib.request.Request(nova, data=req.data, headers=dict(req.headers))
 
 
@@ -543,12 +566,13 @@ def crida(accio, dades):
     url = servidor()
     if not url:
         raise ErrorLogros(t("Falta l'adreca de la web a servidor.txt. Ha de comencar per https://",
-                            "Falta la dirección de la web en servidor.txt. Debe empezar por https://"))
+                            "Falta la dirección de la web en servidor.txt. Debe empezar por https://",
+                            "The website address is missing in servidor.txt. It must start with https://"))
     req = urllib.request.Request(
         f"{url}/api.php?a={accio}", data=json.dumps(dades).encode(),
         headers={"Content-Type": "application/json", "X-DosArch": "1",
-                 "Accept": "application/json", "Accept-Language": "ca,es;q=0.8",
-                 "User-Agent": "DosArchievements/1"})
+                 "Accept": "application/json", "Accept-Language": "ca,es;q=0.8", "X-Idioma": IDIOMA,
+                 "User-Agent": "DosAchievements/1"})
     try:
         with WEB.open(req, timeout=15) as r:
             return json.loads(r.read())
@@ -558,13 +582,16 @@ def crida(accio, dades):
             msg = json.loads(e.read())["error"]
         except (ValueError, KeyError, TypeError):
             nostre = False
-            msg = t(f"La web ha respost amb l'error {e.code}.", f"La web ha respondido con el error {e.code}.")
+            msg = t(f"La web ha respost amb l'error {e.code}.", f"La web ha respondido con el error {e.code}.",
+                    f"The website answered with error {e.code}.")
             if e.code in (403, 406):
                 msg += t(" Segurament l'ha bloquejat el tallafoc del servidor.",
-                         " Seguramente lo ha bloqueado el cortafuegos del servidor.")
+                         " Seguramente lo ha bloqueado el cortafuegos del servidor.",
+                         " It was probably blocked by the server's firewall.")
         raise (ErrorClau if e.code == 401 and nostre else ErrorLogros)(msg)
     except (OSError, ValueError):
-        raise ErrorLogros(t("No s'ha pogut connectar amb la web.", "No se ha podido conectar con la web."))
+        raise ErrorLogros(t("No s'ha pogut connectar amb la web.", "No se ha podido conectar con la web.",
+                            "Couldn't connect to the website."))
 
 
 def cami_imatge(logro):
@@ -587,7 +614,7 @@ def baixa_imatges(url):
                 continue
             try:
                 req = urllib.request.Request(f"{url}/img/{l['imatge']}.png", headers={
-                    "Accept": "image/png", "User-Agent": "DosArchievements/1"})
+                    "Accept": "image/png", "User-Agent": "DosAchievements/1"})
                 with WEB.open(req, timeout=15) as r:
                     dades = r.read(MAX_IMATGE + 1)
             except (OSError, ValueError, ErrorLogros):
@@ -608,14 +635,15 @@ def baixa_logros():
         return [], False
     req = urllib.request.Request(f"{url}/logros.json", headers={
         "Accept": "application/json", "Cache-Control": "no-cache",
-        "User-Agent": "DosArchievements/1"})
+        "User-Agent": "DosAchievements/1"})
     try:
         with WEB.open(req, timeout=15) as r:
             dades = json.loads(r.read(20 * MB))
         jocs, versio = dades["jocs"].items(), int(dades["versio"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise ErrorLogros(t("No s'han pogut actualitzar els logros. Es fan servir els que ja hi ha.",
-                            "No se han podido actualizar los logros. Se usan los que ya hay."))
+                            "No se han podido actualizar los logros. Se usan los que ya hay.",
+                            "Couldn't update the achievements. Using the ones already here."))
     canviats = []
     for nom, fitxa in jocs:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}\.json", nom):
@@ -972,15 +1000,15 @@ def finestra(amplia=None):
             emulador = ll.emulador(d)
             if not emulador:
                 programa = filedialog.askopenfilename(
-                    parent=self, title="On és DosArchievements.exe? Hi ha l'emulador que fem servir",
-                    filetypes=[("DosArchievements", "*.exe" if sys.platform == "win32" else "*")])
+                    parent=self, title="On és DosAchievements.exe? Hi ha l'emulador que fem servir",
+                    filetypes=[("DosAchievements", "*.exe" if sys.platform == "win32" else "*")])
                 if not programa:
                     return
                 d["emulador"] = os.path.join(os.path.dirname(programa), ll.RELATIU)
                 emulador = ll.emulador(d)
                 if not emulador:
                     raise ErrorLogros("En aquesta carpeta no hi ha l'emulador. Tria el "
-                                      "DosArchievements.exe que vas baixar de GitHub.")
+                                      "DosAchievements.exe que vas baixar de GitHub.")
                 ll.desa(d)
             self.desconnecta()
             self.obert = ll.obre(self.fitxa, carpeta, emulador, self.amb_trucs_blocats() and amb_logros)
